@@ -1,0 +1,190 @@
+// Pro 版全量像素资产统一加载器（彻底告别 Emoji，全图标真像素 PNG/WebP！）
+
+export const MANIFEST = {
+  // 主角骨骼部件（原版高精度流畅跑动骨骼）
+  head_normal: "./assets/longge/head_normal.png",
+  torso: "./assets/longge/torso.png",
+  scarf_tail: "./assets/longge/scarf_tail.png",
+  arm_upper_near: "./assets/longge/arm_upper_near.png",
+  arm_lower_near: "./assets/longge/arm_lower_near.png",
+  hand_near: "./assets/longge/hand_near.png",
+  leg_thigh_near: "./assets/longge/leg_thigh_near.png",
+  leg_shin_shoe_near: "./assets/longge/leg_shin_shoe_near.png",
+  arm_upper_far: "./assets/longge/arm_upper_far.png",
+  arm_lower_far: "./assets/longge/arm_lower_far.png",
+  hand_far: "./assets/longge/hand_far.png",
+  leg_thigh_far: "./assets/longge/leg_thigh_far.png",
+  leg_shin_shoe_far: "./assets/longge/leg_shin_shoe_far.png",
+
+  // 新绘高精度头像差分 & 4大可选皮肤全身立绘
+  head_smug: "./assets/sprites/longge_head_smug.png",
+  head_panic: "./assets/sprites/longge_head_panic.png",
+  head_hurt: "./assets/sprites/longge_head_hurt.png",
+  head_defeated: "./assets/sprites/longge_head_defeated.png",
+  skin_default: "./assets/sprites/skin_default.png",
+  skin_emperor: "./assets/sprites/skin_emperor.png",
+  skin_lotus: "./assets/sprites/skin_lotus.png",
+  skin_beggar: "./assets/sprites/skin_beggar.png",
+
+  // 年轻化敌群 + 龙小弟 NPC
+  enemy_colleague_m: "./assets/sprites/enemy_colleague_m.png",
+  enemy_colleague_f: "./assets/sprites/enemy_colleague_f.png",
+  enemy_classmate: "./assets/sprites/enemy_classmate.png",
+  npc_xiaodi: "./assets/sprites/npc_xiaodi.png",
+  enemy_creditor: "./assets/sprites/enemy_creditor.png",
+  enemy_exfriend: "./assets/sprites/enemy_exfriend.png",
+  enemy_bestie: "./assets/sprites/enemy_bestie.png",
+  enemy_guard: "./assets/sprites/enemy_guard.png",
+
+  // 5 大 Boss 精灵（含二阶段暴走）
+  boss1_p1: "./assets/sprites/boss1_p1.png",
+  boss1_p2: "./assets/sprites/boss1_p2.png",
+  boss2_p1: "./assets/sprites/boss2_p1.png",
+  boss2_p2: "./assets/sprites/boss2_p2.png",
+  boss3_p1: "./assets/sprites/boss3_p1.png",
+  boss3_p2: "./assets/sprites/boss3_p2.png",
+  boss4_shadow: "./assets/sprites/boss4_shadow.png",
+  boss5_scale: "./assets/sprites/boss5_scale.png",
+
+  // 城市街景障碍物 & 可击破物件
+  prop_newsstand: "./assets/sprites/prop_newsstand.png",
+  prop_lamp: "./assets/sprites/prop_lamp.png",
+  prop_vending: "./assets/sprites/prop_vending.png",
+  prop_barricade: "./assets/sprites/prop_barricade.png",
+
+  // 4 套无缝地面地砖
+  tile_office: "./assets/tiles/tile_stage1_office.webp",
+  tile_campus: "./assets/tiles/tile_stage2_campus.webp",
+  tile_alley: "./assets/tiles/tile_stage3_alley.webp",
+  tile_tower: "./assets/tiles/tile_stage4_bloodtower.webp",
+
+  // 4 张多结局大 CG
+  cg_death_wheel: "./assets/bg/cg_death_wheel.webp",
+  cg_death_island: "./assets/bg/cg_death_island.webp",
+  cg_win_siren: "./assets/bg/cg_win_siren.webp",
+  cg_win_betrayal: "./assets/bg/cg_win_betrayal.webp",
+
+  // 12 主动武器真像素图标
+  w_blade: "./assets/icons/w_blade.png",
+  w_paper: "./assets/icons/w_paper.png",
+  w_phone: "./assets/icons/w_phone.png",
+  w_pie: "./assets/icons/w_pie.png",
+  w_check: "./assets/icons/w_check.png",
+  w_vow: "./assets/icons/w_vow.png",
+  w_qqdomain: "./assets/icons/w_qqdomain.png",
+  w_blockwall: "./assets/icons/w_blockwall.png",
+  w_giftbox: "./assets/icons/w_giftbox.png",
+  w_essay: "./assets/icons/w_essay.png",
+  w_backstab: "./assets/icons/w_backstab.png",
+  w_megaphone: "./assets/icons/w_megaphone.png",
+
+  // 12 被动神器真像素图标
+  p_skin: "./assets/icons/p_skin.png",
+  p_mouth: "./assets/icons/p_mouth.png",
+  p_keyboard: "./assets/icons/p_keyboard.png",
+  p_oven: "./assets/icons/p_oven.png",
+  p_heart: "./assets/icons/p_heart.png",
+  p_shoes: "./assets/icons/p_shoes.png",
+  p_badge: "./assets/icons/p_badge.png",
+  p_sunglass: "./assets/icons/p_sunglass.png",
+  p_glove: "./assets/icons/p_glove.png",
+  p_mask: "./assets/icons/p_mask.png",
+  p_cloak: "./assets/icons/p_cloak.png",
+  p_handbook: "./assets/icons/p_handbook.png",
+
+  // 12 超武进化真像素图标
+  e_blade: "./assets/icons/e_blade.png",
+  e_paper: "./assets/icons/e_paper.png",
+  e_phone: "./assets/icons/e_phone.png",
+  e_pie: "./assets/icons/e_pie.png",
+  e_check: "./assets/icons/e_check.png",
+  e_vow: "./assets/icons/e_vow.png",
+  e_qqdomain: "./assets/icons/e_qqdomain.png",
+  e_blockwall: "./assets/icons/e_blockwall.png",
+  e_giftbox: "./assets/icons/e_giftbox.png",
+  e_essay: "./assets/icons/e_essay.png",
+  e_backstab: "./assets/icons/e_backstab.png",
+  e_megaphone: "./assets/icons/e_megaphone.png",
+
+  // 掉落物、街头补给 & 排行榜徽章
+  drop_cash_green: "./assets/icons/drop_cash_green.png",
+  drop_cash_gold: "./assets/icons/drop_cash_gold.png",
+  drop_cash_red: "./assets/icons/drop_cash_red.png",
+  drop_chest: "./assets/icons/drop_chest.png",
+  item_coffee: "./assets/icons/item_coffee.png",
+  item_magnet: "./assets/icons/item_magnet.png",
+  item_bomb: "./assets/icons/item_bomb.png",
+  item_snack: "./assets/icons/item_snack.png",
+  rank_gold: "./assets/icons/rank_gold.png",
+  rank_silver: "./assets/icons/rank_silver.png",
+  rank_bronze: "./assets/icons/rank_bronze.png",
+  icon_dossier: "./assets/icons/icon_dossier.png",
+};
+
+class AssetBank {
+  constructor() {
+    this.images = {};
+    this.patterns = {};
+    this.loaded = false;
+  }
+
+  async loadAll(onProgress) {
+    const entries = Object.entries(MANIFEST);
+    let done = 0;
+    await Promise.all(
+      entries.map(
+        ([k, src]) =>
+          new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              this.images[k] = img;
+              done++;
+              onProgress?.(done / entries.length);
+              resolve();
+            };
+            img.onerror = () => {
+              this.images[k] = null;
+              done++;
+              onProgress?.(done / entries.length);
+              resolve();
+            };
+            img.src = src + "?v=2";
+          })
+      )
+    );
+    this.loaded = true;
+    return this.images;
+  }
+
+  get(k) {
+    return this.images[k] || null;
+  }
+
+  getUrl(k) {
+    return MANIFEST[k] || "";
+  }
+
+  getTilePattern(ctx, tileKey) {
+    if (this.patterns[tileKey]) return this.patterns[tileKey];
+    const img = this.get(tileKey);
+    if (!img) return null;
+    // 把高分辨率 tile 缩放到适中像素地砖大小（256x256）以保持 16-bit 清晰颗粒与高帧率
+    const off = document.createElement("canvas");
+    off.width = 256;
+    off.height = 256;
+    const octx = off.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(img, 0, 0, 256, 256);
+    const pat = ctx.createPattern(off, "repeat");
+    this.patterns[tileKey] = pat;
+    return pat;
+  }
+}
+
+export const assets = new AssetBank();
+
+export function iconImgTag(iconKey, cls = "px-icon", alt = "") {
+  const img = assets.get(iconKey);
+  if (!img) return `<span class="px-fallback">${alt ? alt.slice(0, 1) : "★"}</span>`;
+  return `<img class="${cls}" src="${img.src}" alt="${alt}" loading="lazy" />`;
+}

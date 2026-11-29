@@ -1,0 +1,5 @@
+assets/raw_gpt/
+assets/_qa_*.png
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0a0c14" />
+  <title>卖报纸的小饿龙：无尽清算猎人（Pro 独立版）</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 全屏单指 360° 浮动虚拟摇杆 -->
+    <div id="joy-ring" class="joy-ring hidden">
+      <div id="joy-knob" class="joy-knob"></div>
+    </div>
+
+    <!-- 实时战斗 HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="xp-bar-wrap">
+        <div id="xp-fill" class="xp-fill"></div>
+        <span id="xp-label" class="xp-label">LV. 1</span>
+      </div>
+
+      <div class="hud-row">
+        <div class="hud-left">
+          <div class="hero-card">
+            <canvas id="hud-portrait" width="56" height="56"></canvas>
+            <div class="hero-bars">
+              <div class="hp-track">
+                <div id="hp-fill" class="hp-fill"></div>
+                <div id="shield-fill" class="shield-fill"></div>
+                <span id="hp-text" class="hp-text">125 / 125</span>
+              </div>
+              <div class="loadout-strip">
+                <div id="weapons-slots" class="slots-row"></div>
+                <div id="passives-slots" class="slots-row passive-row"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div id="timer-text" class="timer-text">00:00</div>
+          <div id="stage-sub" class="timer-sub">写字楼深夜柏油街</div>
+          <div id="endless-badges" class="endless-badges"></div>
+        </div>
+
+        <div class="hud-right">
+          <div class="stat-pills">
+            <span class="pill">击杀 <strong id="kills-text">0</strong></span>
+            <span class="pill gold">赃款 <strong id="coins-text">0</strong></span>
+            <span class="pill green" id="follower-pill">小弟 <strong id="followers-text">0</strong></span>
+          </div>
+          <div class="ctrl-btns">
+            <button id="btn-mute" class="icon-btn" title="静音">🔊</button>
+            <button id="btn-pause" class="icon-btn" title="暂停 (ESC)">⏸</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="toast-bar" class="toast-bar hidden">
+        <div id="toast-title" class="toast-title"></div>
+        <div id="toast-sub" class="toast-sub"></div>
+      </div>
+
+      <!-- 支持单 Boss / 双 Boss 同屏血条 -->
+      <div id="boss-bar" class="boss-bar hidden"></div>
+
+      <!-- 手机/PC 一键翻滚突围按钮 -->
+      <button id="btn-dash" class="dash-btn" title="滑步翻滚突围 (空格 / Shift)">
+        <div id="dash-cd-mask" class="dash-cd-mask"></div>
+        <span class="dash-icon">💨</span>
+        <span class="dash-lbl">翻滚</span>
+        <span id="dash-cd-num" class="dash-cd-num"></span>
+      </button>
+
+      <div class="bottom-hint">PC：WASD/方向键 移动 · 空格 翻滚突围 ｜ 手机：全屏单指任意处拖动 360° 走位</div>
+    </div>
+
+    <!-- 标题界面 -->
+    <div id="title-screen" class="modal-overlay">
+      <div class="title-box">
+        <div class="eyebrow">★ 吸血鬼幸存者无尽肉鸽 Pro 独立大作 ★</div>
+        <h1 class="main-title">卖报纸的小饿龙</h1>
+        <div class="sub-title">无 尽 清 算 猎 人 · PRO EDITION</div>
+        <p class="intro-copy">
+          人前卖报装清高、背地双标嘲讽同类；骗钱拉黑、收礼不认账、背刺热心同事、建群当土皇帝，事发还发动态<strong>『杀死了过去的自己』</strong>反向造谣装受害者！<br />
+          如今全城年轻苦主与前对象亲友团开启<strong>无限波次疯狂围剿</strong>——驾驭 <strong>12 大讽刺武器 &amp; 超武进化</strong>、招募<strong>龙小弟</strong>，杀穿或跌落无尽清算轮回！
+        </p>
+
+        <div class="title-mid">
+          <div class="hero-stage-col">
+            <canvas id="title-hero" width="160" height="145"></canvas>
+            <div class="profile-mini">
+              <label>挑战昵称：</label>
+              <input id="input-player-name" type="text" maxlength="16" placeholder="输入排行榜昵称" />
+            </div>
+          </div>
+
+          <div class="skin-picker">
+            <div class="evo-head">🎭 选择出战虚伪皮肤（自带专属起手武器）</div>
+            <div id="skin-cards" class="skin-cards"></div>
+          </div>
+        </div>
+
+        <div class="title-btns">
+          <button id="btn-play" class="btn-primary big">🦇 开始无尽清算大逃杀</button>
+          <button id="btn-open-board" class="btn-secondary">🏆 好友排行榜 (PK)</button>
+          <button id="btn-open-codex" class="btn-ghost">📖 图鉴 &amp; 多结局墙</button>
+        </div>
+
+        <div id="pk-welcome-banner" class="pk-banner hidden"></div>
+
+        <div class="controls-note">
+          💻 电脑：<code>WASD / 方向键</code> 移动 · <code>空格/Shift</code> 无敌翻滚 · <code>1/2/3</code> 秒选升级<br />
+          📱 手机：<strong>横屏/竖屏单手完美适配！</strong>屏幕任意处按住拖动唤出 360° 浮动虚拟摇杆
+        </div>
+      </div>
+    </div>
+
+    <!-- 升级三选一卡牌弹窗 -->
+    <div id="levelup-modal" class="modal-overlay hidden">
+      <div class="levelup-panel">
+        <div class="lu-badge">LEVEL UP!</div>
+        <h2 id="lu-title" class="lu-title">厚脸皮升级至 Lv.2 — 选择一项强力装备</h2>
+        <div id="lu-cards" class="lu-cards"></div>
+        <div class="lu-foot">点击卡片选择（PC 可按键盘 1 / 2 / 3 秒选）</div>
+      </div>
+    </div>
+
+    <!-- Boss 黄金宝箱弹窗 -->
+    <div id="chest-modal" class="modal-overlay hidden">
+      <div class="chest-panel">
+        <div id="chest-eyebrow" class="chest-eyebrow">🏆 BOSS 清算黄金宝箱</div>
+        <h2 id="chest-heading" class="chest-heading">十恶不赦的战利品！</h2>
+        <div id="chest-rewards" class="chest-rewards"></div>
+        <button id="btn-chest-ok" class="btn-primary">收入囊中，继续逃命！(空格)</button>
+      </div>
+    </div>
+
+    <!-- 龙小弟 NPC 随机事件弹窗 -->
+    <div id="npc-modal" class="modal-overlay hidden">
+      <div class="npc-panel">
+        <div class="npc-header">
+          <img id="npc-avatar" class="npc-avatar" alt="龙小弟" />
+          <div>
+            <div id="npc-title" class="npc-title">路遇龙小弟</div>
+            <div id="npc-coins" class="npc-coins">当前昧心钱：0</div>
+          </div>
+        </div>
+        <div id="npc-quote" class="npc-quote"></div>
+        <div id="npc-options" class="npc-options"></div>
+      </div>
+    </div>
+
+    <!-- 4:40 终局 Boss 击败后的抉择门（撤离结局 vs 无尽清算轮回） -->
+    <div id="milestone-modal" class="modal-overlay hidden">
+      <div class="milestone-panel">
+        <div class="ms-eyebrow">⚖️ 阶段清算达成 · 命运分岔口</div>
+        <h2 class="ms-title">你击退了第一波前对象围猎——要继续狂妄下去吗？</h2>
+        <p class="ms-desc">
+          眼前出现一条通往街头暗巷的撤离通道；但如果你拒绝收手，你将踏入指数级狂暴的<strong>【无尽清算轮回】</strong>——直面红眼霸体精英、全屏天罚与双 Boss 联手绝杀，角逐排行榜最高荣耀！
+        </p>
+        <div class="ms-actions">
+          <button id="btn-ms-exit" class="btn-secondary">🚪 见好就收 · 进入【你真的赢了吗？】结局</button>
+          <button id="btn-ms-endless" class="btn-primary big">🔥 拒绝收手！踏入无尽清算轮回 (+宝箱)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 好友排行榜 Modal -->
+    <div id="leaderboard-modal" class="modal-overlay hidden">
+      <div class="board-panel">
+        <div class="modal-top">
+          <h2>🏆 全城清算 · 好友排行榜</h2>
+          <button id="btn-close-board" class="icon-btn">✕</button>
+        </div>
+        <div class="board-toolbar">
+          <div class="board-tabs">
+            <button class="tab-btn active" data-sort="score">综合积分</button>
+            <button class="tab-btn" data-sort="time">无尽持久</button>
+            <button class="tab-btn" data-sort="kills">击杀数</button>
+          </div>
+          <label class="chk-inline"><input id="chk-only-endless" type="checkbox" /> 仅看无尽/通关</label>
+          <label class="chk-inline"><input id="chk-show-npc" type="checkbox" checked /> 含官方靶子</label>
+        </div>
+
+        <div id="board-list" class="board-list"></div>
+
+        <div class="board-import-box">
+          <div class="bi-head">📥 好友 PK 互导入：粘贴微信/QQ群好友的【战绩挑战码】或【挑战链接】</div>
+          <div class="bi-row">
+            <input id="input-import-pk" type="text" placeholder="粘贴好友发来的 LGP1:... 战绩码或含 ?pk= 的链接（支持一次粘多条）" />
+            <button id="btn-import-pk" class="btn-primary">导入上榜</button>
+          </div>
+          <div id="import-msg" class="import-msg"></div>
+        </div>
+
+        <div class="board-foot">
+          <button id="btn-copy-best-pk" class="btn-secondary">📤 复制我的最高战绩PK链接发给好友</button>
+          <button id="btn-clear-board" class="btn-ghost danger">清空我的本地记录</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 全量图鉴 & 多结局 CG 墙 Modal -->
+    <div id="codex-modal" class="modal-overlay hidden">
+      <div class="codex-panel">
+        <div class="modal-top">
+          <h2>📖 12大超武图鉴 · 角色档案 · 多结局 CG 墙</h2>
+          <button id="btn-close-codex" class="icon-btn">✕</button>
+        </div>
+        <div class="board-tabs">
+          <button class="codex-tab active" data-tab="weapons">⚔️ 12 武器进化配方</button>
+          <button class="codex-tab" data-tab="lore">🎭 年轻群像 &amp; 龙小弟</button>
+          <button class="codex-tab" data-tab="endings">🎬 6 大多结局收集墙</button>
+        </div>
+        <div id="codex-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <!-- 暂停弹窗 -->
+    <div id="pause-modal" class="modal-overlay hidden">
+      <div class="pause-box">
+        <h2>⏸ 暂停逃命</h2>
+        <p class="pause-tip">
+          <strong>Pro 生存秘籍：</strong><br />
+          1. 主动武器升满 <strong>Lv.5</strong> + 持有对应<strong>被动神器</strong>，开 Boss 黄金宝箱即可进化<strong>超武</strong>！<br />
+          2. 留意青色雷达箭头寻找<strong>【龙小弟 NPC】</strong>，可招募随行帮你捡钱+替死挡刀，还能在黑市突破 <strong>8 武器槽位</strong>上限！<br />
+          3. 击败 4:40 前对象 Boss 可选择踏入<strong>无尽清算轮回</strong>冲击好友榜第一！
+        </p>
+        <div class="pause-btns">
+          <button id="btn-resume" class="btn-primary">▶ 继续割草</button>
+          <button id="btn-restart" class="btn-secondary">↺ 重开一局</button>
+          <button id="btn-to-title" class="btn-ghost">🏠 返回标题</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 多结局战报与好友 PK 结算界面 -->
+    <div id="result-modal" class="modal-overlay hidden">
+      <div class="result-card">
+        <div id="res-eyebrow" class="res-eyebrow">天道有轮回</div>
+        <h2 id="res-title" class="res-title">街头当场社死</h2>
+        <div id="res-cg-wrap" class="res-cg-wrap hidden">
+          <img id="res-cg-img" alt="结局插画" />
+        </div>
+        <div id="res-story" class="res-story"></div>
+        <div id="res-summary" class="res-summary"></div>
+
+        <div class="res-pk-bar">
+          <button id="btn-share-pk" class="btn-primary">📤 复制战绩链接 / PK口令炫耀给好友</button>
+          <button id="btn-res-board" class="btn-secondary">🏆 查看我在好友榜第几名</button>
+        </div>
+        <div id="share-feedback" class="share-feedback"></div>
+
+        <div class="res-dps-head">⚔️ 本局武器伤害与 DPS 战报</div>
+        <div id="res-dps-list" class="res-dps-list"></div>
+        <div class="res-actions">
+          <button id="btn-res-retry" class="btn-primary">🔁 再来一局冲榜！</button>
+          <button id="btn-res-title" class="btn-ghost">🏠 返回标题</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
