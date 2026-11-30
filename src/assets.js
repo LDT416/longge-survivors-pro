@@ -35,6 +35,16 @@ export const MANIFEST = {
   enemy_exfriend: "./assets/sprites/enemy_exfriend.png",
   enemy_bestie: "./assets/sprites/enemy_bestie.png",
   enemy_guard: "./assets/sprites/enemy_guard.png",
+  enemy_group_duo: "./assets/sprites/enemy_group_duo.png",
+  enemy_cos_photog: "./assets/sprites/enemy_cos_photog.png",
+  enemy_cos_coser: "./assets/sprites/enemy_cos_coser.png",
+  enemy_cos_vendor: "./assets/sprites/enemy_cos_vendor.png",
+
+  // 清爽防遮挡重绘像素技能特效贴图
+  vfx_paper_clean: "./assets/sprites/vfx_paper_clean.png",
+  vfx_block_clean: "./assets/sprites/vfx_block_clean.png",
+  vfx_pie_ring: "./assets/sprites/vfx_pie_ring.png",
+  vfx_domain_ring: "./assets/sprites/vfx_domain_ring.png",
 
   // 5 大 Boss 精灵（含二阶段暴走）
   boss1_p1: "./assets/sprites/boss1_p1.png",
@@ -77,8 +87,12 @@ export const MANIFEST = {
   w_essay: "./assets/icons/w_essay.png",
   w_backstab: "./assets/icons/w_backstab.png",
   w_megaphone: "./assets/icons/w_megaphone.png",
+  w_coswig: "./assets/icons/w_coswig.png",
+  w_flashcam: "./assets/icons/w_flashcam.png",
+  w_ticket: "./assets/icons/w_ticket.png",
+  w_reportbeam: "./assets/icons/w_reportbeam.png",
 
-  // 12 被动神器真像素图标
+  // 16 被动神器真像素图标
   p_skin: "./assets/icons/p_skin.png",
   p_mouth: "./assets/icons/p_mouth.png",
   p_keyboard: "./assets/icons/p_keyboard.png",
@@ -91,8 +105,12 @@ export const MANIFEST = {
   p_mask: "./assets/icons/p_mask.png",
   p_cloak: "./assets/icons/p_cloak.png",
   p_handbook: "./assets/icons/p_handbook.png",
+  p_filter: "./assets/icons/p_filter.png",
+  p_powerbank: "./assets/icons/p_powerbank.png",
+  p_itabag: "./assets/icons/p_itabag.png",
+  p_hypocrisy: "./assets/icons/p_hypocrisy.png",
 
-  // 12 超武进化真像素图标
+  // 16 超武进化真像素图标
   e_blade: "./assets/icons/e_blade.png",
   e_paper: "./assets/icons/e_paper.png",
   e_phone: "./assets/icons/e_phone.png",
@@ -105,6 +123,16 @@ export const MANIFEST = {
   e_essay: "./assets/icons/e_essay.png",
   e_backstab: "./assets/icons/e_backstab.png",
   e_megaphone: "./assets/icons/e_megaphone.png",
+  e_coswig: "./assets/icons/e_coswig.png",
+  e_flashcam: "./assets/icons/e_flashcam.png",
+  e_ticket: "./assets/icons/e_ticket.png",
+  e_reportbeam: "./assets/icons/e_reportbeam.png",
+
+  // 高辨识度发光像素敌方弹幕精灵
+  proj_sakura: "./assets/icons/proj_sakura.png",
+  proj_flash: "./assets/icons/proj_flash.png",
+  proj_star: "./assets/icons/proj_star.png",
+  proj_alert: "./assets/icons/proj_alert.png",
 
   // 掉落物、街头补给 & 排行榜徽章
   drop_cash_green: "./assets/icons/drop_cash_green.png",
@@ -148,7 +176,7 @@ class AssetBank {
               onProgress?.(done / entries.length);
               resolve();
             };
-            img.src = src + "?v=2";
+            img.src = src + "?v=3";
           })
       )
     );

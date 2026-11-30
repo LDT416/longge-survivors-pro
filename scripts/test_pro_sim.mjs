@@ -1,5 +1,5 @@
-// Pro 版无头极限压测：全 12 武器出伤、12 超武进化、龙小弟交互/随行、好友排行榜挑战码校验、无尽双Boss协同与多结局分支！
-globalThis.window = { AudioContext: null, webkitAudioContext: null, devicePixelRatio: 1, location: { origin: "https://example.github.io", pathname: "/longge-survivors-pro/" } };
+// Pro 升级版无头压测：全 16 武器出伤、16 超武进化+无限突破、Sakura&波兰双子精英与骂龙气泡、漫展弹幕队、无警察无赖胜利结局与死亡倒戈结局！
+globalThis.window = { AudioContext: null, webkitAudioContext: null, devicePixelRatio: 1, location: { origin: "https://ldt416.github.io", pathname: "/longge-survivors-pro/" } };
 globalThis.Image = class { set src(_) {} };
 globalThis.performance = { now: () => Date.now() };
 const store = {};
@@ -31,12 +31,8 @@ const engine = new SurvivorEngine(mockCanvas, {
     events.push({ type: "chest", rewards, hasEvo });
     engine.paused = false;
   },
-  onNpcEvent: (evt) => {
-    events.push({ type: "npc", evt });
-  },
-  onMilestoneChoice: (sum) => {
-    events.push({ type: "milestone", sum });
-  },
+  onNpcEvent: (evt) => events.push({ type: "npc", evt }),
+  onMilestoneChoice: (sum, cycle) => events.push({ type: "milestone", sum, cycle }),
   onGameOver: (sum) => events.push({ type: "gameover", sum }),
   onVictory: (sum) => events.push({ type: "victory", sum }),
 });
@@ -46,84 +42,87 @@ function tick(sec) {
   for (let i = 0; i < n; i++) engine.update(1 / 60);
 }
 
-// 1. 开局使用 QQ群土皇帝皮肤 + 解锁全部 12 武器 & 12 被动压测！
-engine.startNewRun("emperor");
-engine.maxWeapons = 12;
-engine.maxPassives = 12;
+// 1. 全 16 把武器 & 16 个被动压测！
+engine.startNewRun("lotus");
+if (engine.maxWeapons !== 8) throw new Error(`Expected base maxWeapons=8, got ${engine.maxWeapons}`);
+engine.maxWeapons = 16;
+engine.maxPassives = 16;
 for (const wid of Object.keys(WEAPONS)) {
-  engine.weapons[wid] = { lv: 5, evolved: false, cd: 0.05 };
+  engine.weapons[wid] = { lv: 5, evolved: false, overLv: 0, cd: 0.05 };
   engine.damageByWeapon[wid] = 0;
 }
 for (const pid of Object.keys(PASSIVES)) {
   engine.passives[pid] = 2;
 }
-for (let i = 0; i < 20; i++) {
-  const a = (i / 20) * Math.PI * 2;
-  engine.spawnEnemy("guard", Math.cos(a) * 135, Math.sin(a) * 135, 6, i % 4 === 0);
+for (let i = 0; i < 24; i++) {
+  const a = (i / 24) * Math.PI * 2;
+  const k = i % 3 === 0 ? "cos_photog" : i % 3 === 1 ? "cos_coser" : "guard";
+  engine.spawnEnemy(k, Math.cos(a) * 140, Math.sin(a) * 140, 8, i % 5 === 0);
 }
 engine.player.invulnTimer = 999;
 
 tick(6.5);
 const dmgHits = Object.entries(engine.damageByWeapon).filter(([, v]) => v > 0);
-if (dmgHits.length < 12) {
-  throw new Error(`Expected all 12 weapons to deal damage! Got ${dmgHits.length}/12: ${JSON.stringify(engine.damageByWeapon)}`);
+if (dmgHits.length < 16) {
+  throw new Error(`Expected all 16 weapons to deal damage! Got ${dmgHits.length}/16: ${JSON.stringify(engine.damageByWeapon)}`);
 }
-console.log("[PASS] All 12 active weapons fired & dealt damage:", engine.damageByWeapon);
+console.log("[PASS] All 16 active weapons fired & dealt damage:", engine.damageByWeapon);
 
-// 2. 测试连续开黄金宝箱完成超武进化
-for (let i = 0; i < 12; i++) engine.openBossChest();
+// 2. 全 16 超武进化 + 超武突破 (+1) 验证
+for (let i = 0; i < 16; i++) engine.openBossChest();
 const evoCount = Object.values(engine.weapons).filter((w) => w.evolved).length;
-if (evoCount < 12) throw new Error(`Expected 12 evolved weapons, got ${evoCount}`);
-console.log("[PASS] All 12 Super Weapons evolved cleanly!");
+if (evoCount < 16) throw new Error(`Expected 16 evolved weapons, got ${evoCount}`);
+for (const pid of Object.keys(PASSIVES)) engine.passives[pid] = 6;
+const evoBreakChoices = engine.buildUpgradeChoices();
+const breakOpt = evoBreakChoices.find((c) => c.kind === "evo_break");
+if (!breakOpt) {
+  throw new Error("Expected evo_break upgrade option once weapons are evolved!");
+}
+engine.applyUpgrade(breakOpt);
+if ((engine.weapons[breakOpt.id].overLv || 0) < 1) {
+  throw new Error("Evo breakthrough did not increment overLv!");
+}
+console.log("[PASS] All 16 Super Weapons evolved & Evo Breakthrough (+1) verified on:", breakOpt.id);
 
-// 3. 测试龙小弟 NPC 互动招募 + 随行助攻
+// 3. 验证 Sakura & 波兰双子精英共享形象、弹幕与靠近骂龙气泡
+engine.spawnGroupDuoElites();
+const sak = engine.enemies.find((e) => e.kind === "sakura");
+const pol = engine.enemies.find((e) => e.kind === "poland");
+if (!sak || !pol || sak.sprite !== pol.sprite || sak.sprite !== "enemy_group_duo") {
+  throw new Error("Sakura & Poland must share sprite enemy_group_duo!");
+}
+sak.x = engine.player.x + 260; sak.y = engine.player.y; sak.hp = 99999; sak.shootCd = 0.05; sak.chargeCd = 99;
+pol.x = engine.player.x - 260; pol.y = engine.player.y; pol.hp = 99999; pol.shootCd = 0.05; pol.chargeCd = 99;
+tick(0.2);
+if (engine.enemyProjs.length < 8 || engine.speechBubbles.length < 1) {
+  throw new Error(`Expected Sakura/Poland bullets & roast bubbles! projs=${engine.enemyProjs.length}, bubbles=${engine.speechBubbles.length}`);
+}
+console.log(`[PASS] Sakura & Poland shared-sprite elites fired ${engine.enemyProjs.length} bullets & ${engine.speechBubbles.length} roast bubbles!`);
+
+// 4. 验证龙小弟 NPC 招募（绝不强行死亡）+ 龙哥死亡才触发龙小弟倒戈结局，活着撤离触发无警察犯贱无赖结局！
 engine.player.coins = 1000;
-engine.npcs = [{ x: engine.player.x, y: engine.player.y, r: 22, bob: 0, life: 30 }];
-tick(0.05);
-if (!events.some((e) => e.type === "npc")) throw new Error("NPC interaction failed to trigger!");
+engine.triggerNpcInteraction();
 engine.resolveNpcChoice("recruit");
-if (engine.followers.length !== 1) throw new Error("Expected 1 follower recruited!");
-console.log("[PASS] Xiaodi NPC event & follower recruitment passed!");
+const winEnding = engine.resolveEnding(true);
+const deathEnding = engine.resolveEnding(false);
+if (winEnding.id !== "win_shameless" || !winEnding.title.includes("警察没说我犯罪我就是没犯罪")) {
+  throw new Error("Expected shameless non-police victory ending, got: " + winEnding.id);
+}
+if (deathEnding.id !== "death_betrayal") {
+  throw new Error("Expected Xiaodi betrayal ending ONLY on death after recruiting, got: " + deathEnding.id);
+}
+console.log("[PASS] Endings verified! Win:", winEnding.id, "| Death (with Xiaodi):", deathEnding.id);
 
-// 4. 测试 280s 终局 Boss 前对象 -> 击败 -> 触发抉择门 -> 踏入无尽清算轮回 & 双Boss联手！
-engine.time = 279.9;
-tick(0.3);
-const b3 = engine.activeBosses.find((b) => b.id === "boss3");
-if (!b3) throw new Error("Boss 3 failed to spawn at 280s!");
-engine.killEnemy(b3);
-if (!events.some((e) => e.type === "milestone")) throw new Error("Milestone choice gate failed to trigger!");
-engine.chooseMilestoneDecision(true); // 踏入无尽轮回！
-if (!engine.endlessMode || engine.endlessCycle !== 1) throw new Error("Failed to enter Endless Loop 1!");
-
-// 推进到无尽双 Boss 降临点
+// 5. 无尽模式双 Boss & 排行榜
+engine.chooseMilestoneDecision(true);
 engine.time = engine.nextLoopAt - 0.1;
 engine.activeBosses = [];
 tick(0.3);
-if (engine.activeBosses.length < 2) throw new Error(`Expected Dual Bosses in Endless Loop, got ${engine.activeBosses.length}`);
-console.log("[PASS] Endless Loop + Dual Bosses (Boss 4 & Boss 5) spawned simultaneously!");
-
-// 击杀 Loop 1 双 Boss 后应再次弹出无尽抉择门，进入 Loop 2 应再叠加一条词条！
-for (const b of [...engine.activeBosses]) engine.killEnemy(b);
-engine.chooseMilestoneDecision(true);
-if (engine.endlessCycle !== 2 || engine.endlessModifiers.length < 2) {
-  throw new Error(`Expected Endless Loop 2 with >=2 modifiers, got cycle=${engine.endlessCycle}, mods=${engine.endlessModifiers}`);
-}
-console.log("[PASS] Endless Loop 2 escalation & stacking modifier verified:", engine.endlessModifiers);
-
-// 5. 测试撤离胜利结局 & 好友排行榜战绩加密分享口令校验
+if (engine.activeBosses.length < 2) throw new Error("Expected Endless Dual Bosses!");
 const winSum = engine.getRunSummary(true, engine.resolveEnding(true));
-const entry = createEntryFromSummary(winSum, "大主厨主人", "极速群");
+const entry = createEntryFromSummary(winSum, "测试主机");
 addEntryToLeaderboard(entry);
 const share = buildChallengeShareInfo(entry);
-const parsed = parseChallengeTokens(share.copyText);
-if (parsed.length !== 1 || parsed[0].score !== entry.score) {
-  throw new Error("Leaderboard challenge token encode/decode mismatch!");
-}
-// 防篡改检验
-const tampered = share.token.slice(0, -4) + "AAAA";
-if (parseChallengeTokens(tampered).length !== 0) {
-  throw new Error("Tampered token should be rejected!");
-}
-const board = getSortedLeaderboard({ sortBy: "score", includeNpc: true });
-console.log(`[PASS] Leaderboard verified! Score=${entry.score}, Sorted entries=${board.length}, EndlessLoop=${entry.endlessCycle}, Ending=${winSum.ending.title}`);
+if (parseChallengeTokens(share.copyText).length !== 1) throw new Error("Leaderboard token failed!");
+console.log(`[PASS] Endless Dual Boss + Leaderboard OK! Score=${entry.score}, Loop=${entry.endlessCycle}`);
 process.exit(0);

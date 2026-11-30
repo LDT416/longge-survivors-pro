@@ -57,6 +57,7 @@ const ui = {
   btnDash: $("btn-dash"),
   dashCdMask: $("dash-cd-mask"),
   dashCdNum: $("dash-cd-num"),
+  btnVfx: $("btn-vfx"),
   btnMute: $("btn-mute"),
 
   titleScreen: $("title-screen"),
@@ -414,7 +415,7 @@ const engine = new SurvivorEngine(ui.canvas, {
     }
 
     const slotHash =
-      Object.entries(weapons).map(([k, v]) => `${k}:${v.lv}:${v.evolved ? 1 : 0}`).join("|") +
+      Object.entries(weapons).map(([k, v]) => `${k}:${v.lv}:${v.evolved ? 1 : 0}:${v.overLv || 0}`).join("|") +
       "#" +
       Object.entries(passives).map(([k, v]) => `${k}:${Math.floor(v)}`).join("|");
 
@@ -423,9 +424,10 @@ const engine = new SurvivorEngine(ui.canvas, {
       ui.weaponsSlots.innerHTML = Object.entries(weapons).map(([k, v]) => {
         const d = WEAPONS[k];
         const ik = v.evolved ? d.evoIconKey : d.iconKey;
+        const lvTxt = v.evolved ? (v.overLv > 0 ? `+${v.overLv}` : "★") : v.lv;
         return `<div class="slot-chip ${v.evolved ? "evolved" : ""}" title="${v.evolved ? d.evoName : d.name}">
           ${iconImgTag(ik, "px-icon", d.name)}
-          <span class="slot-lv">${v.evolved ? "★" : v.lv}</span>
+          <span class="slot-lv">${lvTxt}</span>
         </div>`;
       }).join("");
       ui.passivesSlots.innerHTML = Object.entries(passives)
@@ -725,6 +727,12 @@ $("btn-to-title").addEventListener("click", () => { engine.running = false; soun
 $("btn-res-retry").addEventListener("click", startGame);
 $("btn-res-title").addEventListener("click", () => { sound.stopBgm(); setScreen("title"); });
 ui.btnMute.addEventListener("click", () => { ui.btnMute.textContent = sound.toggleMute() ? "🔇" : "🔊"; });
+ui.btnVfx?.addEventListener("click", () => {
+  const ultraClear = engine.toggleClearVfx();
+  ui.btnVfx.style.borderColor = ultraClear ? "#5ef2a8" : "";
+  ui.btnVfx.title = ultraClear ? "当前：超清透视野(点击切回标准)" : "当前：标准清透视野(点击切超清透)";
+  showToast(ultraClear ? "👁 已开启【超清透弹幕视野】" : "👁 已切换回【标准清透视野】", "所有玩家技能进一步透明化，躲避 Sakura/波兰与漫展弹幕更轻松！", 2.4);
+});
 
 // 排行榜交互
 $("btn-open-board").addEventListener("click", openLeaderboard);

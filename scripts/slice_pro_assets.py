@@ -111,10 +111,15 @@ SHEETS_2X2 = [
     ("sheet_longge_skins.png", ["skin_default.png", "skin_emperor.png", "skin_lotus.png", "skin_beggar.png"]),
     ("sheet_enemies_young1.png", ["enemy_colleague_m.png", "enemy_colleague_f.png", "enemy_classmate.png", "npc_xiaodi.png"]),
     ("sheet_enemies_young2.png", ["enemy_creditor.png", "enemy_exfriend.png", "enemy_bestie.png", "enemy_guard.png"]),
+    ("sheet_enemies_cos_group.png", ["enemy_group_duo.png", "enemy_cos_photog.png", "enemy_cos_coser.png", "enemy_cos_vendor.png"]),
     ("sheet_bosses_pro1.png", ["boss1_p1.png", "boss1_p2.png", "boss2_p1.png", "boss2_p2.png"]),
     ("sheet_bosses_pro2.png", ["boss3_p1.png", "boss3_p2.png", "boss4_shadow.png", "boss5_scale.png"]),
     ("sheet_props_city.png", ["prop_newsstand.png", "prop_lamp.png", "prop_vending.png", "prop_barricade.png"]),
+    ("sheet_vfx_clean.png", ["vfx_paper_clean.png", "vfx_block_clean.png", "vfx_pie_ring.png", "vfx_domain_ring.png"]),
 ]
+
+HOLLOW_VFX_NAMES = {"vfx_pie_ring.png", "vfx_domain_ring.png"}
+FLIP_H_NAMES = {"enemy_group_duo.png"}
 
 SHEETS_4X4_ICONS = [
     (
@@ -144,6 +149,15 @@ SHEETS_4X4_ICONS = [
             "rank_gold.png", "rank_silver.png", "rank_bronze.png", "icon_dossier.png",
         ],
     ),
+    (
+        "sheet_icons_pro_ext.png",
+        [
+            "w_coswig.png", "w_flashcam.png", "w_ticket.png", "w_reportbeam.png",
+            "p_filter.png", "p_powerbank.png", "p_itabag.png", "p_hypocrisy.png",
+            "e_coswig.png", "e_flashcam.png", "e_ticket.png", "e_reportbeam.png",
+            "proj_sakura.png", "proj_flash.png", "proj_star.png", "proj_alert.png",
+        ],
+    ),
 ]
 
 TILES = ["tile_stage1_office.png", "tile_stage2_campus.png", "tile_stage3_alley.png", "tile_stage4_bloodtower.png"]
@@ -160,11 +174,22 @@ def slice_grid(sheet_path: str, names: list[str], cols: int, rows: int, out_dir:
         box = (c * cw, r * ch, (c + 1) * cw, (r + 1) * ch)
         cell = im.crop(box)
         clean = remove_white_bg_flood(cell, thresh=228)
+        if name in HOLLOW_VFX_NAMES:
+            # Make enclosed interior pure-white regions fully transparent so ground rings NEVER block vision!
+            arr = np.array(clean, dtype=np.uint8)
+            r_, g_, b_ = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+            maxc = np.maximum(np.maximum(r_, g_), b_)
+            minc = np.minimum(np.minimum(r_, g_), b_)
+            inner_white = (minc >= 232) & ((maxc - minc) <= 24)
+            arr[inner_white, 3] = 0
+            clean = Image.fromarray(arr, "RGBA")
         clean = keep_main_components(clean, min_ratio=0.005)
         bbox = clean.getbbox()
         if not bbox:
             raise RuntimeError(f"Empty cell {name} in {sheet_path}")
         trimmed = resize_max_dim(clean.crop(bbox), max_dim)
+        if name in FLIP_H_NAMES:
+            trimmed = trimmed.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         # Pad square icons slightly for crisp alignment
         if cols == 4:
             side = max(trimmed.width, trimmed.height)

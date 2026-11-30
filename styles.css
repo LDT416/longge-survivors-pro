@@ -724,7 +724,8 @@ html, body {
   .hud-right { flex-direction: column-reverse; align-items: flex-end; gap: 3px; min-width: 0; max-width: 142px; }
   .stat-pills { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
   .pill { padding: 1.5px 4px; font-size: 9px; white-space: nowrap; }
-  .icon-btn { width: 26px; height: 26px; font-size: 12px; }
+  .ctrl-btns { gap: 3px; }
+  .icon-btn { width: 24px; height: 24px; font-size: 11px; }
   .slot-chip { width: 20px; height: 20px; }
   .slot-chip img { width: 15px; height: 15px; }
   .toast-bar { top: 118px; padding: 5px 10px; }
