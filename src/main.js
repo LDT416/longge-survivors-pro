@@ -14,7 +14,6 @@ import {
   getProfile,
   getSortedLeaderboard,
   getUnlocks,
-  normalizeRoomName,
   parseChallengeTokens,
   recordUnlock,
   saveProfile,
@@ -63,7 +62,6 @@ const ui = {
   titleScreen: $("title-screen"),
   titleHero: $("title-hero"),
   inputName: $("input-player-name"),
-  inputRoom: $("input-player-room"),
   skinCards: $("skin-cards"),
   pkWelcomeBanner: $("pk-welcome-banner"),
 
@@ -85,9 +83,7 @@ const ui = {
   milestoneModal: $("milestone-modal"),
   leaderboardModal: $("leaderboard-modal"),
   cloudStatusPill: $("cloud-status-pill"),
-  inputBoardRoom: $("input-board-room"),
   boardList: $("board-list"),
-  inputImportPk: $("input-import-pk"),
   importMsg: $("import-msg"),
   chkUniquePlayer: $("chk-unique-player"),
   chkOnlyEndless: $("chk-only-endless"),
@@ -214,11 +210,10 @@ function fmtClock(ts) {
 }
 
 async function refreshCloudBoard(silent = false) {
-  const room = normalizeRoomName(getProfile().room);
-  if (!silent) setCloudPill("syncing", `🟡 正在拉取「${room}」实时云榜...`);
-  const res = await syncRoomFromCloud(room);
+  if (!silent) setCloudPill("syncing", "🟡 正在拉取全服实时排行榜...");
+  const res = await syncRoomFromCloud();
   if (res.ok) {
-    setCloudPill("online", `🟢 云端实时已同步 · 「${res.room}」(${res.remoteCount}条 · ${fmtClock(res.syncedAt)} · 每10秒自动刷新)`);
+    setCloudPill("online", `🟢 全服实时已同步 (${res.remoteCount}条记录 · ${fmtClock(res.syncedAt)} · 每10秒自动刷新)`);
   } else {
     setCloudPill("offline", `⚪ 离线缓存模式 · 暂时无法连接云端 (${res.error})`);
   }
@@ -231,7 +226,6 @@ function renderLeaderboard() {
   const myName = profile.name;
   const myUid = profile.playerUid;
   const rows = getSortedLeaderboard({
-    room: profile.room,
     sortBy: boardSortBy,
     includeNpc: ui.chkShowNpc.checked,
     filterEndless: ui.chkOnlyEndless.checked,
@@ -239,7 +233,7 @@ function renderLeaderboard() {
   });
 
   if (rows.length === 0) {
-    ui.boardList.innerHTML = `<div style="padding:24px;text-align:center;color:#9ba5c2;">当前云端房间「${escapeHtml(profile.room)}」暂无记录！打完一局会自动上传成为榜一！</div>`;
+    ui.boardList.innerHTML = `<div style="padding:24px;text-align:center;color:#9ba5c2;">全服榜暂无真人记录！快开打一局抢占全服榜一吧！</div>`;
     return;
   }
 
@@ -293,8 +287,6 @@ function renderLeaderboard() {
 
 function openLeaderboard() {
   modalOverlayOpen = "leaderboard";
-  const curRoom = getProfile().room;
-  if (ui.inputBoardRoom) ui.inputBoardRoom.value = curRoom;
   renderLeaderboard();
   ui.leaderboardModal.classList.remove("hidden");
   refreshCloudBoard(false);
@@ -578,17 +570,17 @@ function showResult(victory, sum) {
   ui.shareFeedback.textContent = "";
   if (ui.cloudSubmitStatus) {
     ui.cloudSubmitStatus.style.color = "#ffe082";
-    ui.cloudSubmitStatus.textContent = `🟡 正在自动同步成绩至云端共享榜「${profile.room}」...`;
-    submitEntryToCloud(entry, profile.room).then((res) => {
+    ui.cloudSubmitStatus.textContent = "🟡 正在自动同步成绩至全服实时排行榜...";
+    submitEntryToCloud(entry).then((res) => {
       if (!ui.cloudSubmitStatus) return;
       if (res.ok) {
-        const sorted = getSortedLeaderboard({ room: profile.room, sortBy: "score", includeNpc: false, uniqueByPlayer: true });
+        const sorted = getSortedLeaderboard({ sortBy: "score", includeNpc: false, uniqueByPlayer: true });
         const pos = sorted.findIndex((x) => (x.uid && x.uid === entry.uid) || x.id === entry.id) + 1;
         ui.cloudSubmitStatus.style.color = "#8ff7c5";
-        ui.cloudSubmitStatus.textContent = `🟢 已实时同步至云端房间「${res.room}」！你在真人玩家中暂列第 ${pos || 1} 名（共 ${sorted.length} 位玩家上榜）`;
+        ui.cloudSubmitStatus.textContent = `🟢 已实时同步至全服排行榜！你在真人玩家中暂列第 ${pos || 1} 名（共 ${sorted.length} 位玩家上榜）`;
       } else {
         ui.cloudSubmitStatus.style.color = "#ff99a4";
-        ui.cloudSubmitStatus.textContent = "⚪ 本局成绩已存本机；云端暂时不可达，可复制战绩链接发好友！";
+        ui.cloudSubmitStatus.textContent = "⚪ 本局成绩已存本机；云端暂时不可达，稍后可点刷新重试！";
       }
     });
   }
@@ -622,11 +614,7 @@ function showResult(victory, sum) {
 function startGame() {
   sound.unlock();
   const nm = ui.inputName.value.trim();
-  const rm = ui.inputRoom?.value.trim();
-  saveProfile({
-    ...(nm ? { name: nm } : {}),
-    ...(rm !== undefined ? { room: normalizeRoomName(rm) } : {}),
-  });
+  if (nm) saveProfile({ name: nm });
   lastMood = "";
   lastSlotHash = "";
   setScreen("playing");
@@ -755,63 +743,40 @@ document.querySelectorAll(".tab-btn").forEach((b) => {
 });
 
 $("btn-sync-cloud")?.addEventListener("click", async () => {
-  const newRoom = normalizeRoomName(ui.inputBoardRoom?.value);
-  saveProfile({ room: newRoom });
-  if (ui.inputRoom) ui.inputRoom.value = newRoom;
-  if (ui.inputBoardRoom) ui.inputBoardRoom.value = newRoom;
-  renderLeaderboard();
   await refreshCloudBoard(false);
 });
 
 $("btn-copy-room-link")?.addEventListener("click", async () => {
-  const room = normalizeRoomName(ui.inputBoardRoom?.value || getProfile().room);
-  saveProfile({ room });
-  if (ui.inputRoom) ui.inputRoom.value = room;
-  const inviteUrl = buildRoomInviteUrl(room);
-  const text = `【卖报纸的小饿龙Pro】快来和我一起打云端实时好友排行榜！\n🌐 房间暗号：「${room}」\n👉 点链接自动加入同一实时榜单：${inviteUrl}`;
+  const inviteUrl = buildRoomInviteUrl();
+  const text = `【卖报纸的小饿龙Pro】快来全服实时排行榜和我比拼谁活得更久、分数更高！\n👉 点开链接直接开玩：${inviteUrl}`;
   const ok = await copyTextSafe(text);
   ui.importMsg.style.color = "#8ff7c5";
   ui.importMsg.textContent = ok
-    ? `已复制房间「${room}」的实时云榜邀战链接！好友点开即进同房，打完自动同步比排名！`
+    ? "已复制游戏链接！发给好友点开即玩，打完自动上同一个全服实时榜！"
     : `复制受限，请手动复制链接：${inviteUrl}`;
-});
-
-$("btn-import-pk").addEventListener("click", () => {
-  const parsed = parseChallengeTokens(ui.inputImportPk.value);
-  if (parsed.length === 0) {
-    ui.importMsg.style.color = "#ff8c9b";
-    ui.importMsg.textContent = "未能识别到有效的 LGP1 战绩挑战码或 ?pk= 链接，请完整复制整段发送信息！";
-    return;
-  }
-  const room = getProfile().room;
-  parsed.forEach((en) => addEntryToLeaderboard(en, room));
-  ui.inputImportPk.value = "";
-  ui.importMsg.style.color = "#8ff7c5";
-  ui.importMsg.textContent = `成功导入 ${parsed.length} 位好友的战绩！排名已实时刷新！`;
-  renderLeaderboard();
 });
 
 $("btn-copy-best-pk").addEventListener("click", async () => {
   const profile = getProfile();
-  const mine = getSortedLeaderboard({ room: profile.room, sortBy: "score", includeNpc: false, uniqueByPlayer: false })
+  const mine = getSortedLeaderboard({ sortBy: "score", includeNpc: false, uniqueByPlayer: false })
     .filter((x) => !x.isNpc && ((x.uid && x.uid === profile.playerUid) || (!x.uid && x.name === profile.name)));
   if (mine.length === 0) {
     ui.importMsg.style.color = "#ffe082";
-    ui.importMsg.textContent = "你在当前房间还没有游玩成绩呢！先打一局再来复制战绩链接吧！";
+    ui.importMsg.textContent = "你还没有自己的游玩成绩呢！先打一局再来复制战绩链接吧！";
     return;
   }
   const info = buildChallengeShareInfo(mine[0]);
   const ok = await copyTextSafe(info.copyText);
   ui.importMsg.style.color = "#8ff7c5";
   ui.importMsg.textContent = ok
-    ? "已复制你的最高分同房PK链接！发给好友点开即可实时同台比拼！"
+    ? "已复制你的全服最高战绩炫耀文案！快发到群里叫好友来挑战吧！"
     : `复制受限，请手动复制：${info.url}`;
 });
 
 $("btn-clear-board").addEventListener("click", () => {
-  clearPersonalLeaderboard(getProfile().room);
+  clearPersonalLeaderboard();
   renderLeaderboard();
-  ui.importMsg.textContent = "已清空当前房间的本机缓存（点刷新可重新从云端拉取）。";
+  ui.importMsg.textContent = "已清空本机缓存（点立即刷新可重新从云端拉取全服榜）。";
 });
 
 $("btn-share-pk").addEventListener("click", async () => {
@@ -819,7 +784,7 @@ $("btn-share-pk").addEventListener("click", async () => {
   const info = buildChallengeShareInfo(lastRunEntry);
   const ok = await copyTextSafe(info.copyText);
   ui.shareFeedback.textContent = ok
-    ? "已复制同房实时榜邀战链接！好友点开就会自动进入同一个共享榜和你实时PK！"
+    ? "已复制战绩炫耀文案与游戏链接！发给好友一起冲全服实时榜吧！"
     : `请手动复制链接：${info.url}`;
 });
 
@@ -838,12 +803,6 @@ document.querySelectorAll(".codex-tab").forEach((b) => {
 ui.inputName.addEventListener("change", () => {
   const v = ui.inputName.value.trim();
   if (v) saveProfile({ name: v });
-});
-ui.inputRoom?.addEventListener("change", () => {
-  const r = normalizeRoomName(ui.inputRoom.value);
-  saveProfile({ room: r });
-  ui.inputRoom.value = r;
-  refreshCloudBoard(true);
 });
 
 function onResize() { engine.resize(window.innerWidth, window.innerHeight); }
@@ -898,29 +857,14 @@ function loop(ts) {
 function handleIncomingUrlChallenge() {
   try {
     const search = window.location.search;
-    if (!search) return;
-    const params = new URLSearchParams(search);
-    const urlRoom = params.get("room");
-    const msgs = [];
-    if (urlRoom) {
-      const cleanRoom = normalizeRoomName(urlRoom);
-      saveProfile({ room: cleanRoom });
-      if (ui.inputRoom) ui.inputRoom.value = cleanRoom;
-      msgs.push(`🌐 已自动加入好友云端共享榜房间「${cleanRoom}」！打完任意一局将自动实时同步排名！`);
-    }
-    if (search.includes("pk=")) {
-      const incoming = parseChallengeTokens(search);
-      if (incoming.length > 0) {
-        const room = getProfile().room;
-        incoming.forEach((en) => addEntryToLeaderboard(en, room));
-        const f = incoming[0];
-        const sorted = getSortedLeaderboard({ room, sortBy: "score", includeNpc: true });
-        const rankIdx = sorted.findIndex((x) => x.id === f.id) + 1;
-        msgs.push(`🔥 好友【${f.name}】战绩 ${f.score.toLocaleString()} 分（无尽${f.endlessCycle}轮 · ${fmtTime(f.time)}）暂列第 ${rankIdx} 名！`);
-      }
-    }
-    if (msgs.length > 0) {
-      ui.pkWelcomeBanner.textContent = msgs.join(" ");
+    if (!search || !search.includes("pk=")) return;
+    const incoming = parseChallengeTokens(search);
+    if (incoming.length > 0) {
+      incoming.forEach((en) => addEntryToLeaderboard(en));
+      const f = incoming[0];
+      const sorted = getSortedLeaderboard({ sortBy: "score", includeNpc: true });
+      const rankIdx = sorted.findIndex((x) => x.id === f.id) + 1;
+      ui.pkWelcomeBanner.textContent = `🔥 好友【${f.name}】向你发起全服榜挑战！积分 ${f.score.toLocaleString()}（无尽${f.endlessCycle}轮 · ${fmtTime(f.time)}），暂列第 ${rankIdx} 名！`;
       ui.pkWelcomeBanner.classList.remove("hidden");
     }
   } catch {}
@@ -932,13 +876,11 @@ async function boot() {
   onResize();
   const prof = getProfile();
   ui.inputName.value = prof.name || "";
-  if (ui.inputRoom) ui.inputRoom.value = prof.room || "全服公开榜";
   await assets.loadAll();
   renderSkinCards();
   handleIncomingUrlChallenge();
   drawHudPortrait(ui.hudPortrait, "normal", selectedSkin);
   setScreen("title");
-  // 启动时静默预拉一次当前房间的实时云端好友榜
   refreshCloudBoard(true);
   requestAnimationFrame(loop);
 }

@@ -38,14 +38,14 @@ function b64DecodeUtf8(b64url) {
   return new TextDecoder().decode(bytes);
 }
 
-export function normalizeRoomName(room) {
-  const clean = String(room || "").trim().slice(0, 16);
-  return clean || "全服公开榜";
+export const GLOBAL_BOARD_NAME = "全服实时榜";
+
+export function normalizeRoomName() {
+  return GLOBAL_BOARD_NAME;
 }
 
-export function getCloudKeyForRoom(room) {
-  const r = normalizeRoomName(room);
-  return `${CLOUD_KEY_PREFIX}${simpleHash("ROOM_V2|" + r)}`;
+export function getCloudKeyForRoom() {
+  return `${CLOUD_KEY_PREFIX}${simpleHash("ROOM_V2|全服公开榜")}`;
 }
 
 export function computeScore(sum) {
@@ -436,31 +436,28 @@ export function getSortedLeaderboard({
   return combined;
 }
 
-export function buildRoomInviteUrl(room) {
-  const r = normalizeRoomName(room || getProfile().room);
+export function buildRoomInviteUrl() {
   try {
-    const base = window.location.origin + window.location.pathname;
-    return `${base}?room=${encodeURIComponent(r)}`;
+    return window.location.origin + window.location.pathname;
   } catch {
-    return `?room=${encodeURIComponent(r)}`;
+    return "https://ldt416.github.io/longge-survivors-pro/";
   }
 }
 
 export function buildChallengeShareInfo(entry) {
   const token = encodeChallengeToken(entry);
   const pkCode = token.replace(/^LGP1:/, "");
-  const r = normalizeRoomName(entry.room || getProfile().room);
   let url = "";
   try {
     const base = window.location.origin + window.location.pathname;
-    url = `${base}?room=${encodeURIComponent(r)}&pk=${pkCode}`;
+    url = `${base}?pk=${pkCode}`;
   } catch {
-    url = `?room=${encodeURIComponent(r)}&pk=${pkCode}`;
+    url = `?pk=${pkCode}`;
   }
   const mm = String(Math.floor(entry.time / 60)).padStart(2, "0");
   const ss = String(entry.time % 60).padStart(2, "0");
   const loopText = entry.endlessCycle > 0 ? `无尽第${entry.endlessCycle}轮 · ` : "";
-  const copyText = `【卖报纸的小饿龙Pro】我在共享榜房间「${r}」${loopText}存活${mm}:${ss}，狂斩${entry.kills}名讨伐者，清算积分高达 ${entry.score.toLocaleString()}！已实时上传云端榜，敢来同房PK吗？\n👉 点链接直进同房实时排行榜：${url}`;
+  const copyText = `【卖报纸的小饿龙Pro】我在全服实时榜${loopText}存活${mm}:${ss}，狂斩${entry.kills}名讨伐者，清算积分高达 ${entry.score.toLocaleString()}！敢来全服排行榜比一比吗？\n👉 点开直接开打抢榜一：${url}`;
   return { token, url, copyText };
 }
 
