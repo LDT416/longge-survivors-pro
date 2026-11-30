@@ -126,3 +126,4 @@ if (parseChallengeTokens(tampered).length !== 0) {
 }
 const board = getSortedLeaderboard({ sortBy: "score", includeNpc: true });
 console.log(`[PASS] Leaderboard verified! Score=${entry.score}, Sorted entries=${board.length}, EndlessLoop=${entry.endlessCycle}, Ending=${winSum.ending.title}`);
+process.exit(0);
