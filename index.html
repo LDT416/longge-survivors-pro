@@ -99,6 +99,8 @@
             <div class="profile-mini">
               <label>挑战昵称：</label>
               <input id="input-player-name" type="text" maxlength="16" placeholder="输入排行榜昵称" />
+              <label style="margin-top:4px;">共享榜房间：</label>
+              <input id="input-player-room" type="text" maxlength="16" placeholder="默认：全服公开榜" />
             </div>
           </div>
 
@@ -173,37 +175,49 @@
       </div>
     </div>
 
-    <!-- 好友排行榜 Modal -->
+    <!-- 好友云端实时共享排行榜 Modal -->
     <div id="leaderboard-modal" class="modal-overlay hidden">
       <div class="board-panel">
         <div class="modal-top">
-          <h2>🏆 全城清算 · 好友排行榜</h2>
+          <h2>🌐 云端实时共享 · 好友排行榜</h2>
           <button id="btn-close-board" class="icon-btn">✕</button>
         </div>
+
+        <div class="cloud-sync-bar">
+          <div id="cloud-status-pill" class="cloud-pill syncing">🟡 正在连接云端共享榜...</div>
+          <div class="cloud-room-ctrl">
+            <label for="input-board-room">房间：</label>
+            <input id="input-board-room" type="text" maxlength="16" placeholder="全服公开榜 / 群暗号" />
+            <button id="btn-sync-cloud" class="btn-secondary small-btn">🔄 切换/刷新</button>
+            <button id="btn-copy-room-link" class="btn-primary small-btn">🔗 邀好友同房</button>
+          </div>
+        </div>
+
         <div class="board-toolbar">
           <div class="board-tabs">
             <button class="tab-btn active" data-sort="score">综合积分</button>
             <button class="tab-btn" data-sort="time">无尽持久</button>
             <button class="tab-btn" data-sort="kills">击杀数</button>
           </div>
+          <label class="chk-inline"><input id="chk-unique-player" type="checkbox" checked /> 每人仅显最高分</label>
           <label class="chk-inline"><input id="chk-only-endless" type="checkbox" /> 仅看无尽/通关</label>
           <label class="chk-inline"><input id="chk-show-npc" type="checkbox" checked /> 含官方靶子</label>
         </div>
 
         <div id="board-list" class="board-list"></div>
 
-        <div class="board-import-box">
-          <div class="bi-head">📥 好友 PK 互导入：粘贴微信/QQ群好友的【战绩挑战码】或【挑战链接】</div>
-          <div class="bi-row">
-            <input id="input-import-pk" type="text" placeholder="粘贴好友发来的 LGP1:... 战绩码或含 ?pk= 的链接（支持一次粘多条）" />
-            <button id="btn-import-pk" class="btn-primary">导入上榜</button>
+        <details class="board-import-box">
+          <summary class="bi-head" style="cursor:pointer;">📥 离线战绩码备用导入（已开启云端自动同步，此处仅断网备用）</summary>
+          <div class="bi-row" style="margin-top:6px;">
+            <input id="input-import-pk" type="text" placeholder="粘贴 LGP1:... 战绩码或含 ?pk= 链接（可选）" />
+            <button id="btn-import-pk" class="btn-primary small-btn">导入</button>
           </div>
-          <div id="import-msg" class="import-msg"></div>
-        </div>
+        </details>
+        <div id="import-msg" class="import-msg"></div>
 
         <div class="board-foot">
-          <button id="btn-copy-best-pk" class="btn-secondary">📤 复制我的最高战绩PK链接发给好友</button>
-          <button id="btn-clear-board" class="btn-ghost danger">清空我的本地记录</button>
+          <button id="btn-copy-best-pk" class="btn-secondary">📤 复制我的最高战绩邀战链接</button>
+          <button id="btn-clear-board" class="btn-ghost danger">清空本机缓存</button>
         </div>
       </div>
     </div>
@@ -252,10 +266,11 @@
         </div>
         <div id="res-story" class="res-story"></div>
         <div id="res-summary" class="res-summary"></div>
+        <div id="cloud-submit-status" class="cloud-submit-status"></div>
 
         <div class="res-pk-bar">
-          <button id="btn-share-pk" class="btn-primary">📤 复制战绩链接 / PK口令炫耀给好友</button>
-          <button id="btn-res-board" class="btn-secondary">🏆 查看我在好友榜第几名</button>
+          <button id="btn-share-pk" class="btn-primary">📤 复制同房邀战链接炫耀给好友</button>
+          <button id="btn-res-board" class="btn-secondary">🌐 查看云端好友实时排名</button>
         </div>
         <div id="share-feedback" class="share-feedback"></div>
 

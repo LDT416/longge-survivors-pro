@@ -1,10 +1,13 @@
-// 《卖报纸的小饿龙：无尽清算猎人 Pro》好友排行榜 + 战绩防篡改挑战码系统
-// 支持：本地排行殿堂、URL ?pk= 挑战直连入榜、微信/QQ群战绩口令批量导入、多维度排行对比！
+// 《卖报纸的小饿龙：无尽清算猎人 Pro》云端实时共享好友排行榜 + 离线防篡改战绩码双引擎
+// 支持：免登录实时云同步（按房间口令隔离/默认全服公开榜）、10秒实时热刷新、并发合并防覆盖、URL ?room= 直连同房PK！
 
-const STORAGE_KEY = "longge_pro_leaderboard_v1";
+const STORAGE_KEY = "longge_pro_leaderboard_v2";
 const PROFILE_KEY = "longge_pro_profile_v1";
 const UNLOCKS_KEY = "longge_pro_unlocks_v1";
 const SIGN_SALT = "LG_PRO_2026_CLEARANCE_SALT_V1";
+const CLOUD_BASE = "https://textdb.online";
+const CLOUD_KEY_PREFIX = "lgpro26_lb_";
+const MAX_CLOUD_ENTRIES = 60;
 
 function simpleHash(str) {
   let h1 = 0x811c9dc5;
@@ -35,6 +38,16 @@ function b64DecodeUtf8(b64url) {
   return new TextDecoder().decode(bytes);
 }
 
+export function normalizeRoomName(room) {
+  const clean = String(room || "").trim().slice(0, 16);
+  return clean || "全服公开榜";
+}
+
+export function getCloudKeyForRoom(room) {
+  const r = normalizeRoomName(room);
+  return `${CLOUD_KEY_PREFIX}${simpleHash("ROOM_V2|" + r)}`;
+}
+
 export function computeScore(sum) {
   const base =
     Math.round(sum.kills * 15) +
@@ -50,13 +63,35 @@ export function computeScore(sum) {
 export function getProfile() {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        name: p.name || "匿名挑战者",
+        room: normalizeRoomName(p.room === "默认友圈" ? "全服公开榜" : p.room),
+        skin: p.skin || "default",
+        playerUid: p.playerUid || createPlayerUid(),
+        showNpcBenchmarks: p.showNpcBenchmarks !== false,
+      };
+    }
   } catch {}
-  return { name: "匿名挑战者", room: "默认友圈", skin: "default", showNpcBenchmarks: true };
+  const fresh = {
+    name: "匿名挑战者",
+    room: "全服公开榜",
+    skin: "default",
+    playerUid: createPlayerUid(),
+    showNpcBenchmarks: true,
+  };
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify(fresh)); } catch {}
+  return fresh;
+}
+
+function createPlayerUid() {
+  return "u_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
 export function saveProfile(patch) {
   const next = { ...getProfile(), ...patch };
+  if (patch.room !== undefined) next.room = normalizeRoomName(patch.room);
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
   } catch {}
@@ -89,7 +124,7 @@ const NPC_BENCHMARKS = [
   {
     id: "npc_longge_fake",
     name: "虚假龙哥(官方靶子)",
-    room: "默认友圈",
+    room: "全服公开榜",
     skin: "emperor",
     score: 28500,
     time: 215,
@@ -105,7 +140,7 @@ const NPC_BENCHMARKS = [
   {
     id: "npc_aqiang",
     name: "苦主盟主阿强(参考线)",
-    room: "默认友圈",
+    room: "全服公开榜",
     skin: "default",
     score: 64200,
     time: 340,
@@ -121,7 +156,7 @@ const NPC_BENCHMARKS = [
   {
     id: "npc_ex_s",
     name: "真相审判官(高玩线)",
-    room: "默认友圈",
+    room: "全服公开榜",
     skin: "lotus",
     score: 128000,
     time: 540,
@@ -136,44 +171,115 @@ const NPC_BENCHMARKS = [
   },
 ];
 
-export function loadLeaderboardEntries() {
+// ==================== 紧凑云端压缩序列化与安全反序列化 ====================
+function packEntry(e) {
+  return {
+    i: String(e.id || "").slice(0, 28),
+    u: String(e.uid || "").slice(0, 20),
+    n: String(e.name || "匿名挑战者").slice(0, 16),
+    k: String(e.skin || "default").slice(0, 12),
+    s: Math.max(0, Math.min(99999999, Math.round(Number(e.score) || 0))),
+    t: Math.max(0, Math.min(86400, Math.round(Number(e.time) || 0))),
+    kl: Math.max(0, Math.min(999999, Math.round(Number(e.kills) || 0))),
+    ec: Math.max(0, Math.min(999, Math.round(Number(e.endlessCycle) || 0))),
+    ev: Math.max(0, Math.min(12, Math.round(Number(e.evolvedCount) || 0))),
+    lv: Math.max(1, Math.min(999, Math.round(Number(e.level) || 1))),
+    v: e.victory ? 1 : 0,
+    et: String(e.endingTitle || "").slice(0, 24),
+    w: Array.isArray(e.weapons) ? e.weapons.slice(0, 4).map((x) => String(x).slice(0, 14)) : [],
+    ts: Number(e.createdAt) || Date.now(),
+  };
+}
+
+function unpackEntry(d, room, myUid) {
+  if (!d || typeof d !== "object") return null;
+  const uid = String(d.u || "");
+  return {
+    id: String(d.i || simpleHash(JSON.stringify(d))),
+    uid,
+    name: String(d.n || "好友挑战者").slice(0, 16),
+    room: normalizeRoomName(room),
+    skin: String(d.k || "default"),
+    score: Math.max(0, Number(d.s) || 0),
+    time: Math.max(0, Number(d.t) || 0),
+    kills: Math.max(0, Number(d.kl) || 0),
+    endlessCycle: Math.max(0, Number(d.ec) || 0),
+    evolvedCount: Math.max(0, Number(d.ev) || 0),
+    level: Math.max(1, Number(d.lv) || 1),
+    victory: !!d.v,
+    endingTitle: String(d.et || "云端记录"),
+    weapons: Array.isArray(d.w) ? d.w.slice(0, 4) : [],
+    createdAt: Number(d.ts) || Date.now(),
+    isCloud: true,
+    isMine: !!myUid && uid === myUid,
+    isFriend: !myUid || (uid && uid !== myUid),
+  };
+}
+
+function loadStoreByRoom() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
     }
   } catch {}
-  return [];
+  return {};
 }
 
-function saveLeaderboardEntries(list) {
-  const trimmed = list.slice(0, 120);
+function saveStoreByRoom(map) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
   } catch {}
-  return trimmed;
 }
 
-export function addEntryToLeaderboard(entry) {
-  const list = loadLeaderboardEntries();
-  const dedupIdx = list.findIndex((x) => x.id === entry.id);
-  if (dedupIdx >= 0) {
-    list[dedupIdx] = { ...list[dedupIdx], ...entry };
-  } else {
-    list.push(entry);
+export function loadLeaderboardEntries(room) {
+  const r = normalizeRoomName(room || getProfile().room);
+  const map = loadStoreByRoom();
+  const list = map[r];
+  return Array.isArray(list) ? list : [];
+}
+
+function saveLeaderboardEntries(list, room) {
+  const r = normalizeRoomName(room || getProfile().room);
+  const map = loadStoreByRoom();
+  map[r] = list.slice(0, 120);
+  saveStoreByRoom(map);
+  return map[r];
+}
+
+function mergeEntries(baseList, incomingList) {
+  const byId = new Map();
+  for (const item of [...baseList, ...incomingList]) {
+    if (!item || !item.id) continue;
+    const prev = byId.get(item.id);
+    if (!prev || (item.score || 0) >= (prev.score || 0)) {
+      byId.set(item.id, { ...prev, ...item });
+    }
   }
-  return saveLeaderboardEntries(list);
+  return Array.from(byId.values())
+    .sort((a, b) => (b.score - a.score) || (b.createdAt - a.createdAt))
+    .slice(0, MAX_CLOUD_ENTRIES);
 }
 
-export function createEntryFromSummary(sum, playerName, room = "默认友圈") {
+export function addEntryToLeaderboard(entry, room) {
+  const targetRoom = normalizeRoomName(room || entry.room || getProfile().room);
+  const list = loadLeaderboardEntries(targetRoom);
+  const merged = mergeEntries(list, [{ ...entry, room: targetRoom }]);
+  return saveLeaderboardEntries(merged, targetRoom);
+}
+
+export function createEntryFromSummary(sum, playerName, room) {
+  const profile = getProfile();
+  const targetRoom = normalizeRoomName(room || profile.room);
   const score = computeScore(sum);
-  const cleanName = String(playerName || "匿名挑战者").trim().slice(0, 16) || "匿名挑战者";
+  const cleanName = String(playerName || profile.name || "匿名挑战者").trim().slice(0, 16) || "匿名挑战者";
   const topWeapons = (sum.weaponStats || []).slice(0, 4).map((w) => w.id);
-  const payload = {
+  return {
     id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    uid: profile.playerUid,
     name: cleanName,
-    room: String(room || "默认友圈").trim().slice(0, 16),
+    room: targetRoom,
     skin: sum.skin || "default",
     score,
     time: Math.round(sum.time || 0),
@@ -186,40 +292,97 @@ export function createEntryFromSummary(sum, playerName, room = "默认友圈") {
     endingTitle: sum.endingTitle || "",
     weapons: topWeapons,
     createdAt: Date.now(),
+    isMine: true,
   };
-  return payload;
 }
 
-// 生成带有防篡改校验签名的好友战绩挑战码！
+// ==================== 云端实时同步引擎（GET + 乐观并发合并 POST） ====================
+async function fetchCloudRaw(room) {
+  const key = getCloudKeyForRoom(room);
+  const res = await fetch(`${CLOUD_BASE}/${key}?_t=${Date.now()}`, {
+    method: "GET",
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = (await res.text()).trim();
+  if (!text) return [];
+  const json = JSON.parse(text);
+  const arr = Array.isArray(json?.e) ? json.e : [];
+  const myUid = getProfile().playerUid;
+  return arr.map((d) => unpackEntry(d, room, myUid)).filter(Boolean);
+}
+
+async function writeCloudRaw(room, entries) {
+  const key = getCloudKeyForRoom(room);
+  const packed = entries
+    .filter((x) => !x.isNpc)
+    .sort((a, b) => (b.score - a.score) || (b.createdAt - a.createdAt))
+    .slice(0, MAX_CLOUD_ENTRIES)
+    .map(packEntry);
+  const payload = JSON.stringify({ v: 2, r: normalizeRoomName(room), u: Date.now(), e: packed });
+  const res = await fetch(`${CLOUD_BASE}/update/?key=${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `value=${encodeURIComponent(payload)}`,
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const out = await res.json();
+  if (!out || out.status !== 1) throw new Error(out?.error || "Cloud write rejected");
+  return true;
+}
+
+/**
+ * 实时拉取指定房间的云端共享好友排行榜，并与本地合并缓存。
+ */
+export async function syncRoomFromCloud(room) {
+  const targetRoom = normalizeRoomName(room || getProfile().room);
+  try {
+    const remote = await fetchCloudRaw(targetRoom);
+    const local = loadLeaderboardEntries(targetRoom);
+    const merged = mergeEntries(local, remote);
+    saveLeaderboardEntries(merged, targetRoom);
+    return { ok: true, room: targetRoom, remoteCount: remote.length, entries: merged, syncedAt: Date.now() };
+  } catch (err) {
+    return { ok: false, room: targetRoom, error: err?.message || "Network error", entries: loadLeaderboardEntries(targetRoom) };
+  }
+}
+
+/**
+ * 乐观并发提交新战绩到云端：先读最新云端 -> 合并当前记录 -> 写回云端（自动避开多人覆盖）。
+ */
+export async function submitEntryToCloud(entry, room) {
+  const targetRoom = normalizeRoomName(room || entry.room || getProfile().room);
+  addEntryToLeaderboard(entry, targetRoom);
+  try {
+    let remote = [];
+    try {
+      remote = await fetchCloudRaw(targetRoom);
+    } catch {}
+    const local = loadLeaderboardEntries(targetRoom);
+    const merged = mergeEntries([...remote, ...local], [{ ...entry, room: targetRoom }]);
+    await writeCloudRaw(targetRoom, merged);
+    saveLeaderboardEntries(merged, targetRoom);
+    return { ok: true, room: targetRoom, total: merged.length, syncedAt: Date.now() };
+  } catch (err) {
+    return { ok: false, room: targetRoom, error: err?.message || "Sync failed" };
+  }
+}
+
+// ==================== 离线防篡改战绩挑战码（断网兜底 + 微信群炫耀） ====================
 export function encodeChallengeToken(entry) {
-  const compact = {
-    i: entry.id,
-    n: entry.name,
-    r: entry.room || "默认友圈",
-    k: entry.skin || "default",
-    s: entry.score,
-    t: entry.time,
-    kl: entry.kills,
-    ec: entry.endlessCycle || 0,
-    ev: entry.evolvedCount || 0,
-    lv: entry.level || 1,
-    v: entry.victory ? 1 : 0,
-    et: entry.endingTitle || "",
-    w: entry.weapons || [],
-    ts: entry.createdAt || Date.now(),
-  };
+  const compact = packEntry(entry);
+  compact.r = normalizeRoomName(entry.room);
   const body = JSON.stringify(compact);
   const sig = simpleHash(body + "|" + SIGN_SALT);
   return "LGP1:" + b64EncodeUtf8(JSON.stringify({ d: compact, sig }));
 }
 
-// 解析单条或多条好友挑战码/挑战链接（支持微信群聊天记录整段直接粘贴！）
 export function parseChallengeTokens(rawText) {
   const text = String(rawText || "");
   const results = [];
   const seen = new Set();
+  const myUid = getProfile().playerUid;
 
-  // 提取 URL ?pk=... 参数 或 LGP1:... 口令
   const regex = /(?:[?&]pk=|LGP1:)([A-Za-z0-9_-]{20,})/g;
   let m;
   while ((m = regex.exec(text)) !== null) {
@@ -231,34 +394,26 @@ export function parseChallengeTokens(rawText) {
       if (!obj || !obj.d || !obj.sig) continue;
       const expected = simpleHash(JSON.stringify(obj.d) + "|" + SIGN_SALT);
       if (obj.sig !== expected) continue;
-      const d = obj.d;
-      results.push({
-        id: String(d.i || simpleHash(tokenBody)),
-        name: String(d.n || "好友挑战者").slice(0, 16),
-        room: String(d.r || "默认友圈").slice(0, 16),
-        skin: d.k || "default",
-        score: Number(d.s) || 0,
-        time: Number(d.t) || 0,
-        kills: Number(d.kl) || 0,
-        endlessCycle: Number(d.ec) || 0,
-        evolvedCount: Number(d.ev) || 0,
-        level: Number(d.lv) || 1,
-        victory: !!d.v,
-        endingTitle: String(d.et || "好友挑战"),
-        weapons: Array.isArray(d.w) ? d.w.slice(0, 5) : [],
-        createdAt: Number(d.ts) || Date.now(),
-        isFriend: true,
-      });
-    } catch {
-      // Ignore malformed token
-    }
+      const unpacked = unpackEntry(obj.d, obj.d.r || getProfile().room, myUid);
+      if (unpacked) {
+        unpacked.isFriend = true;
+        results.push(unpacked);
+      }
+    } catch {}
   }
   return results;
 }
 
-export function getSortedLeaderboard({ sortBy = "score", includeNpc = true, filterEndless = false } = {}) {
-  const mine = loadLeaderboardEntries();
-  let combined = includeNpc ? [...mine, ...NPC_BENCHMARKS] : [...mine];
+export function getSortedLeaderboard({
+  room,
+  sortBy = "score",
+  includeNpc = true,
+  filterEndless = false,
+  uniqueByPlayer = true,
+} = {}) {
+  const targetRoom = normalizeRoomName(room || getProfile().room);
+  const mineAndFriends = loadLeaderboardEntries(targetRoom);
+  let combined = includeNpc ? [...mineAndFriends, ...NPC_BENCHMARKS] : [...mineAndFriends];
   if (filterEndless) {
     combined = combined.filter((e) => (e.endlessCycle || 0) > 0 || e.time >= 280);
   }
@@ -267,26 +422,57 @@ export function getSortedLeaderboard({ sortBy = "score", includeNpc = true, filt
     if (sortBy === "kills") return (b.kills - a.kills) || (b.score - a.score);
     return (b.score - a.score) || (b.endlessCycle - a.endlessCycle) || (b.time - a.time);
   });
+
+  if (uniqueByPlayer) {
+    const seenPlayer = new Set();
+    combined = combined.filter((item) => {
+      if (item.isNpc) return true;
+      const pKey = item.uid ? `${item.uid}:${item.name}` : item.name;
+      if (seenPlayer.has(pKey)) return false;
+      seenPlayer.add(pKey);
+      return true;
+    });
+  }
   return combined;
+}
+
+export function buildRoomInviteUrl(room) {
+  const r = normalizeRoomName(room || getProfile().room);
+  try {
+    const base = window.location.origin + window.location.pathname;
+    return `${base}?room=${encodeURIComponent(r)}`;
+  } catch {
+    return `?room=${encodeURIComponent(r)}`;
+  }
 }
 
 export function buildChallengeShareInfo(entry) {
   const token = encodeChallengeToken(entry);
   const pkCode = token.replace(/^LGP1:/, "");
+  const r = normalizeRoomName(entry.room || getProfile().room);
   let url = "";
   try {
     const base = window.location.origin + window.location.pathname;
-    url = `${base}?pk=${pkCode}`;
+    url = `${base}?room=${encodeURIComponent(r)}&pk=${pkCode}`;
   } catch {
-    url = `?pk=${pkCode}`;
+    url = `?room=${encodeURIComponent(r)}&pk=${pkCode}`;
   }
   const mm = String(Math.floor(entry.time / 60)).padStart(2, "0");
   const ss = String(entry.time % 60).padStart(2, "0");
   const loopText = entry.endlessCycle > 0 ? `无尽第${entry.endlessCycle}轮 · ` : "";
-  const copyText = `【卖报纸的小饿龙Pro】我在${loopText}存活${mm}:${ss}，狂斩${entry.kills}名讨伐者，清算积分高达 ${entry.score.toLocaleString()}！敢不敢来排行榜比一比？\n👉 点链接自动入榜PK：${url}\n📋 或复制挑战码入榜：${token}`;
+  const copyText = `【卖报纸的小饿龙Pro】我在共享榜房间「${r}」${loopText}存活${mm}:${ss}，狂斩${entry.kills}名讨伐者，清算积分高达 ${entry.score.toLocaleString()}！已实时上传云端榜，敢来同房PK吗？\n👉 点链接直进同房实时排行榜：${url}`;
   return { token, url, copyText };
 }
 
-export function clearPersonalLeaderboard() {
-  saveLeaderboardEntries([]);
+export function formatRelativeTime(ts) {
+  if (!ts || ts < 1710000000000) return "";
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return "刚刚";
+  if (sec < 3600) return `${Math.floor(sec / 60)}分钟前`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}小时前`;
+  return `${Math.floor(sec / 86400)}天前`;
+}
+
+export function clearPersonalLeaderboard(room) {
+  saveLeaderboardEntries([], room);
 }
