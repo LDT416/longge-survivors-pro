@@ -61,6 +61,11 @@ const ui = {
   btnMute: $("btn-mute"),
 
   titleScreen: $("title-screen"),
+  loadingScreen: $("loading-screen"),
+  loadBarFill: $("load-bar-fill"),
+  loadStatus: $("load-status"),
+  loadPct: $("load-pct"),
+  loadTip: $("load-tip"),
   titleHero: $("title-hero"),
   inputName: $("input-player-name"),
   skinCards: $("skin-cards"),
@@ -106,7 +111,7 @@ const ui = {
   resDpsList: $("res-dps-list"),
 };
 
-let state = "title"; // title | playing | levelup | chest | npc | milestone | paused | result
+let state = "loading"; // loading | title | playing | levelup | chest | npc | milestone | paused | result
 let modalOverlayOpen = null; // leaderboard | codex | null
 let toastTimer = 0;
 let lastMood = "";
@@ -679,6 +684,7 @@ ui.btnDash.addEventListener("pointerdown", (e) => {
 
 // ==================== 键盘 & 各类弹窗绑定 ====================
 window.addEventListener("keydown", (e) => {
+  if (state === "loading") return;
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
     if (document.activeElement?.tagName !== "INPUT") e.preventDefault();
   }
@@ -847,6 +853,10 @@ function loop(ts) {
     if (toastTimer <= 0) ui.toastBar.classList.add("hidden");
   }
 
+  if (state === "loading") {
+    requestAnimationFrame(loop);
+    return;
+  }
   if (state === "title") {
     renderTitleHero(dt);
   } else {
@@ -880,16 +890,60 @@ function handleIncomingUrlChallenge() {
 
 window.__SURVIVOR_PRO__ = { engine, startGame, getState: () => state, refreshCloudBoard };
 
+const LOADING_TIPS = [
+  "正在印制《小饿龙良心报》与满地避雷传单...",
+  "正在通知群友 Sakura 与 波兰 拎键盘赶往现场...",
+  "漫展摄影师正在给长焦单反装填曝光闪光弹...",
+  "小饿龙正在练习口癖：“警察没说我犯罪我就是没犯罪！”",
+  "正在装配 16 大讽刺武器与超武无限突破核心...",
+  "小贴士：后期弹幕密集时，点右上角 👁 按钮可切超清透视野！",
+];
+
 async function boot() {
   onResize();
   const prof = getProfile();
   ui.inputName.value = prof.name || "";
-  await assets.loadAll();
+
+  let tipIdx = 0;
+  const tipTimer = setInterval(() => {
+    tipIdx = (tipIdx + 1) % LOADING_TIPS.length;
+    if (ui.loadTip) ui.loadTip.textContent = LOADING_TIPS[tipIdx];
+  }, 1350);
+
+  const startMs = performance.now();
+  await assets.loadAll((done, total) => {
+    const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+    if (ui.loadBarFill) ui.loadBarFill.style.width = `${pct}%`;
+    if (ui.loadPct) ui.loadPct.textContent = `${pct}% (${done} / ${total})`;
+    if (ui.loadStatus) {
+      ui.loadStatus.textContent =
+        pct < 35 ? "正在加载全套 16-bit 像素角色与无缝地砖..." :
+        pct < 75 ? "正在加载 16 大超武图标与漫展弹幕精灵..." :
+        pct < 100 ? "正在装填多结局像素 CG 与全服云端榜..." :
+        "✨ 全城清算资源 100% 就绪！";
+    }
+  });
+
+  clearInterval(tipTimer);
+
+  // 所有核心 UI 在遮罩撤下前全部就位，杜绝空图闪烁！
   renderSkinCards();
   handleIncomingUrlChallenge();
   drawHudPortrait(ui.hudPortrait, "normal", selectedSkin);
-  setScreen("title");
+  renderTitleHero(0.016);
   refreshCloudBoard(true);
+
+  // 若本地/缓存加载极快，保底展示 ~380ms 加载完成状态避免生硬闪屏
+  const elapsed = performance.now() - startMs;
+  if (elapsed < 380) {
+    await new Promise((r) => setTimeout(r, 380 - elapsed));
+  }
+
+  setScreen("title");
+  if (ui.loadingScreen) {
+    ui.loadingScreen.classList.add("fade-out");
+    setTimeout(() => ui.loadingScreen?.classList.add("hidden"), 400);
+  }
   requestAnimationFrame(loop);
 }
 

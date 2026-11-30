@@ -158,24 +158,27 @@ class AssetBank {
 
   async loadAll(onProgress) {
     const entries = Object.entries(MANIFEST);
+    const total = entries.length;
     let done = 0;
+    onProgress?.(0, total);
     await Promise.all(
       entries.map(
         ([k, src]) =>
           new Promise((resolve) => {
+            let settled = false;
+            const finish = (imgObj) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              this.images[k] = imgObj;
+              done++;
+              onProgress?.(done, total);
+              resolve();
+            };
+            const timer = setTimeout(() => finish(null), 9000);
             const img = new Image();
-            img.onload = () => {
-              this.images[k] = img;
-              done++;
-              onProgress?.(done / entries.length);
-              resolve();
-            };
-            img.onerror = () => {
-              this.images[k] = null;
-              done++;
-              onProgress?.(done / entries.length);
-              resolve();
-            };
+            img.onload = () => finish(img);
+            img.onerror = () => finish(null);
             img.src = src + "?v=3";
           })
       )

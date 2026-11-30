@@ -55,6 +55,135 @@ html, body {
 .hidden { display: none !important; }
 .px-icon { image-rendering: pixelated; object-fit: contain; display: block; }
 
+/* ==================== 全屏暗黑像素风加载动画 ==================== */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: radial-gradient(circle at 50% 40%, #1c1528 0%, #0b0d17 60%, #06070d 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  opacity: 1;
+  transition: opacity 0.38s ease, visibility 0.38s ease;
+}
+.loading-screen.fade-out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.loading-card {
+  width: min(460px, 92vw);
+  background: rgba(13, 15, 26, 0.94);
+  border: 2px solid var(--gold-dim);
+  padding: 28px 24px 24px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.92), 0 0 40px rgba(230, 57, 77, 0.2);
+}
+.loading-emblem {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  margin: 0 auto 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.loading-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(244, 190, 94, 0.22);
+  border-top-color: var(--gold);
+  border-right-color: var(--crimson);
+  animation: lg-spin 1.05s linear infinite;
+}
+.loading-paper {
+  font-size: 34px;
+  animation: lg-bounce 0.85s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 10px rgba(244, 190, 94, 0.55));
+}
+@keyframes lg-spin { to { transform: rotate(360deg); } }
+@keyframes lg-bounce {
+  from { transform: translateY(3px) rotate(-6deg) scale(0.96); }
+  to { transform: translateY(-6px) rotate(6deg) scale(1.06); }
+}
+.loading-eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 2.5px;
+  color: var(--gold);
+  font-weight: 800;
+}
+.loading-title {
+  margin: 4px 0 2px;
+  font-size: clamp(24px, 6vw, 34px);
+  color: #fff4db;
+  text-shadow: 0 3px 16px rgba(230, 57, 77, 0.6);
+}
+.loading-sub {
+  font-size: 11.5px;
+  letter-spacing: 3px;
+  color: #ff697a;
+  font-weight: 800;
+  margin-bottom: 18px;
+}
+.loading-bar-wrap {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  background: #0a0c15;
+  border: 2px solid #485175;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.loading-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #a8152b, #e6394d 55%, #f4be5e);
+  box-shadow: 0 0 14px rgba(244, 190, 94, 0.6);
+  transition: width 0.14s ease-out;
+}
+.loading-bar-shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.26) 50%, transparent 70%);
+  animation: lg-shine 1.3s linear infinite;
+  pointer-events: none;
+}
+@keyframes lg-shine {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.loading-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #cfd8f2;
+  margin-bottom: 12px;
+}
+#load-pct {
+  font-weight: 900;
+  color: #ffe082;
+  white-space: nowrap;
+}
+.loading-tip {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #9ba8cc;
+  background: rgba(20, 24, 40, 0.88);
+  border: 1px dashed #394466;
+  padding: 7px 10px;
+  border-radius: 4px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* ==================== 浮动 360° 虚拟摇杆 ==================== */
 .joy-ring {
   position: fixed;

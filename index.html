@@ -12,6 +12,31 @@
 </head>
 <body>
   <div id="app">
+    <!-- 全屏像素风加载遮罩（121项资产100%加载完毕前锁定操作！） -->
+    <div id="loading-screen" class="loading-screen">
+      <div class="loading-card">
+        <div class="loading-emblem">
+          <div class="loading-ring"></div>
+          <div class="loading-paper">📰</div>
+        </div>
+        <div class="loading-eyebrow">LONGGE SURVIVORS · PRO EDITION</div>
+        <h1 class="loading-title">卖报纸的小饿龙</h1>
+        <div class="loading-sub">无 尽 清 算 猎 人 · 资 源 加 载 中</div>
+
+        <div class="loading-bar-wrap">
+          <div id="load-bar-fill" class="loading-bar-fill"></div>
+          <div class="loading-bar-shine"></div>
+        </div>
+
+        <div class="loading-meta">
+          <span id="load-status">正在集结 Sakura、波兰与漫展清算小队...</span>
+          <span id="load-pct">0% (0 / 121)</span>
+        </div>
+
+        <div id="load-tip" class="loading-tip">正在印制《小饿龙良心报》与满地避雷传单...</div>
+      </div>
+    </div>
+
     <canvas id="game-canvas"></canvas>
 
     <!-- 全屏单指 360° 浮动虚拟摇杆 -->
@@ -83,8 +108,8 @@
       <div class="bottom-hint">PC：WASD/方向键 移动 · 空格 翻滚突围 ｜ 手机：全屏单指任意处拖动 360° 走位</div>
     </div>
 
-    <!-- 标题界面 -->
-    <div id="title-screen" class="modal-overlay">
+    <!-- 标题界面（资源全部加载完毕后展现） -->
+    <div id="title-screen" class="modal-overlay hidden">
       <div class="title-box">
         <div class="eyebrow">★ 吸血鬼幸存者无尽肉鸽 Pro 独立大作 ★</div>
         <h1 class="main-title">卖报纸的小饿龙</h1>
