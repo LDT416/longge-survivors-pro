@@ -47,6 +47,7 @@ const ui = {
   timerText: $("timer-text"),
   stageSub: $("stage-sub"),
   endlessBadges: $("endless-badges"),
+  statusBadges: $("status-badges"),
   killsText: $("kills-text"),
   coinsText: $("coins-text"),
   followersText: $("followers-text"),
@@ -380,7 +381,7 @@ function closeCodex() {
 
 // ==================== 引擎绑定 ====================
 const engine = new SurvivorEngine(ui.canvas, {
-  onHud({ player, bosses, time, stage, endlessMode, endlessCycle, endlessModifiers, followersCount, weapons, passives }) {
+  onHud({ player, bosses, time, stage, endlessMode, endlessCycle, endlessModifiers, activeStatuses, followersCount, weapons, passives }) {
     const xpPct = Math.min(100, (player.xp / Math.max(1, player.xpNeed)) * 100);
     ui.xpFill.style.width = `${xpPct}%`;
     ui.xpLabel.textContent = `LV. ${player.level}`;
@@ -406,6 +407,16 @@ const engine = new SurvivorEngine(ui.canvas, {
       }).join("");
     } else {
       ui.endlessBadges.innerHTML = "";
+    }
+
+    if (ui.statusBadges) {
+      if (activeStatuses && activeStatuses.length > 0) {
+        ui.statusBadges.innerHTML = activeStatuses
+          .map((s) => `<span class="status-pill ${s.positive ? "pos" : "neg"}">${escapeHtml(s.label)}</span>`)
+          .join("");
+      } else {
+        ui.statusBadges.innerHTML = "";
+      }
     }
 
     ui.killsText.textContent = String(player.kills);
@@ -506,16 +517,19 @@ const engine = new SurvivorEngine(ui.canvas, {
     ui.npcTitle.textContent = evt.title;
     ui.npcCoins.textContent = `当前持有昧心钱：${evt.coins}`;
     ui.npcQuote.textContent = evt.quote;
+    const panel = ui.npcModal.querySelector(".npc-panel");
+    if (panel) panel.classList.toggle("is-random-event", evt.type === "random_event");
     ui.npcOptions.innerHTML = evt.options.map((op) => `
       <button class="npc-opt-btn" data-op="${op.id}" ${op.disabled ? "disabled" : ""}>
         <div class="no-lbl">${op.label}</div>
-        <div class="no-desc">${op.desc}</div>
+        <div class="no-desc">${escapeHtml(op.desc).replace(/\n/g, "<br />")}</div>
       </button>
     `).join("");
     ui.npcOptions.querySelectorAll(".npc-opt-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         setScreen("playing");
-        engine.resolveNpcChoice(btn.dataset.op);
+        const triggeredLvlUp = engine.resolveNpcChoice(btn.dataset.op);
+        if (triggeredLvlUp) setScreen("levelup");
       });
     });
     setScreen("npc");

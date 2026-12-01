@@ -76,7 +76,7 @@ for (const pid of Object.keys(PASSIVES)) {
 for (let i = 0; i < 24; i++) {
   const a = (i / 24) * Math.PI * 2;
   const k = i % 4 === 0 ? "mech_reflector" : i % 4 === 1 ? "mech_vampire" : i % 4 === 2 ? "mech_splitter" : "mech_warden";
-  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 40, false);
+  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 80, false);
 }
 engine.player.invulnTimer = 999;
 
@@ -169,7 +169,74 @@ if (szustEnding.id !== "win_szust") {
 }
 console.log(`[PASS] SZUST 404 Branch + Dean Boss + Exclusive Ending (${szustEnding.id}) verified!`);
 
-// 7. 验证无尽宿命与排行榜分享
+// 7. 验证新 Boss【虹夏】：一技能 3 秒红虚线蓄力穿血直线(附带3秒减速+流血) & 二技能长方形预警 20% 最大血量远距斩击！
+engine.startNewRun("default");
+engine.enemies = [];
+engine.activeBosses = [];
+engine.player.invulnTimer = 0;
+engine.player.hp = engine.player.maxHp;
+const hxDef = BOSS_DEFS.find((b) => b.id === "boss_hongxia");
+if (!hxDef) throw new Error("Missing boss_hongxia definition!");
+const hx = engine.spawnBoss(hxDef, 1.0, engine.player.x + 220, engine.player.y);
+hx.hongxiaSkillCd = 0.05;
+hx.hongxiaSkillIdx = 0;
+// 触发一技能：蓄力 3 秒
+tick(0.1);
+if (engine.hongxiaLasers.length !== 1 || engine.hongxiaLasers[0].maxCharge !== 3.0) {
+  throw new Error(`Expected Hongxia Skill 1 with 3.0s charge! got ${JSON.stringify(engine.hongxiaLasers)}`);
+}
+// 让蓄力走完 3 秒并射出命中龙哥
+engine.hongxiaLasers[0].charge = 0.05;
+engine.hongxiaLasers[0].ang = Math.atan2(engine.player.y - 18 - engine.hongxiaLasers[0].y, engine.player.x - engine.hongxiaLasers[0].x);
+const spdBeforeBleed = engine.getStats().moveSpeed;
+tick(0.1);
+if (engine.player.bleedTimer < 2.5 || engine.player.bleedSlowTimer < 2.5) {
+  throw new Error(`Expected 3s bleed + slow after Hongxia Skill 1 hit! bleed=${engine.player.bleedTimer}, slow=${engine.player.bleedSlowTimer}`);
+}
+if (engine.getStats().moveSpeed >= spdBeforeBleed) {
+  throw new Error("Expected moveSpeed slow during Hongxia bleedSlowTimer!");
+}
+const hpAfterLaser = engine.player.hp;
+tick(0.6); // 流血跳伤生效
+if (engine.player.hp >= hpAfterLaser) {
+  throw new Error("Expected bleed DoT tick to deal damage!");
+}
+console.log(`[PASS] Boss Hongxia Skill 1 (3s red dashed charge -> blood line -> 3s slow+bleed) verified!`);
+
+// 触发二技能：长方形预警远距斩击（血量上限 20% 伤害）
+engine.hongxiaLasers = [];
+engine.player.bleedTimer = 0;
+engine.player.bleedSlowTimer = 0;
+engine.player.hp = engine.player.maxHp;
+engine.player.invulnTimer = 0;
+hx.hongxiaSkillCd = 0.05;
+hx.hongxiaSkillIdx = 1;
+tick(0.1);
+if (engine.hongxiaSlashes.length !== 1) throw new Error("Expected Hongxia Skill 2 rectangle slash!");
+engine.hongxiaSlashes[0].warn = 0.02;
+const expected20Pct = Math.round(engine.player.maxHp * 0.2);
+const hpBeforeSlash = engine.player.hp;
+tick(0.08);
+const actualLoss = hpBeforeSlash - engine.player.hp;
+if (Math.abs(actualLoss - expected20Pct) > 2) {
+  throw new Error(`Expected Hongxia Skill 2 to deal 20% maxHp (${expected20Pct}), got loss=${actualLoss}`);
+}
+console.log(`[PASS] Boss Hongxia Skill 2 (rectangle warning -> 20% maxHp=${expected20Pct} slash) verified!`);
+
+// 8. 验证随机运营事件（学业被戳破 & 发表暴言挂人：正负向随机结果均可正常触发！）
+engine.startNewRun("default");
+const baseDmgBoost = engine._extraDmgBoost || 0;
+engine.triggerRandomEvent("academic_expose");
+engine.resolveNpcChoice("re_academic_expose__gamble_bluff", 0.1); // 强制正向
+if ((engine._extraDmgBoost || 0) <= baseDmgBoost) throw new Error("Expected positive academic_expose buff!");
+engine.triggerRandomEvent("rant_post");
+engine.resolveNpcChoice("re_rant_post__gamble_rant", 0.9); // 强制负向
+if (!engine.statusEffects.some((ef) => ef.id === "rant_backfire" && !ef.positive)) {
+  throw new Error("Expected negative rant_post backfire debuff!");
+}
+console.log("[PASS] Random Operating Events (positive + negative random outcomes) verified!");
+
+// 9. 验证无尽宿命与排行榜分享
 engine.chooseMilestoneDecision("endless");
 const winSum = engine.getRunSummary(true, engine.resolveEnding(true));
 const entry = createEntryFromSummary(winSum, "测试主机");

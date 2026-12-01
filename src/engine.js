@@ -19,6 +19,7 @@ import {
   MAX_WEAPON_LV,
   PASSIVES,
   PHASE_BANNERS,
+  RANDOM_EVENTS,
   RELIC_TYPES,
   STAGES,
   WEAPONS,
@@ -76,6 +77,7 @@ export class SurvivorEngine {
     this.propSpawnTimer = 4.0;
     this.npcSpawnTimer = 22.0;
     this.relicSpawnTimer = 38.0;
+    this.randomEventTimer = 46.0;
     this.duoSpawnTimer = 95.0; // 95s 首次迎来群友双子精英 Sakura & 波兰！
     this.ringEventTriggered = false;
     this.nextBannerIdx = 0;
@@ -91,7 +93,12 @@ export class SurvivorEngine {
     this.huaiwanCurseTimer = 48.0;
     this.spotlightBuffTimer = 0;
     this._enemyHpCurseMult = 1.0;
+    this._permCdMult = 1.0;
+    this._permSpdMult = 1.0;
     this.playerSlowFactor = 1.0;
+    this.statusEffects = [];
+    this.pendingRandomEvent = null;
+    this.lastRandomEventId = "";
 
     this.endlessMode = false;
     this.endlessCycle = 0;
@@ -128,11 +135,14 @@ export class SurvivorEngine {
       xp: 0,
       xpNeed: 30,
       kills: 0,
-      coins: 90,
+      coins: 70,
       mood: "normal",
       moodTimer: 0,
       hitFlash: 0,
       invulnTimer: 0,
+      bleedTimer: 0,
+      bleedSlowTimer: 0,
+      bleedTick: 0,
       dashTimer: 0,
       dashCd: 0,
       dashMaxCd: 2.8 * (this.skinDef.mods.dashCdMult || 1),
@@ -154,6 +164,8 @@ export class SurvivorEngine {
     this.zones = [];
     this.lightnings = [];
     this.bossBeams = [];
+    this.hongxiaLasers = [];
+    this.hongxiaSlashes = [];
     this.orbits = [];
     this.domainWaves = [];
     this.blockWalls = [];
@@ -234,27 +246,39 @@ export class SurvivorEngine {
     this.addFloatText(p.x, p.y - 54, "滑步突围!", "#ffe082");
   }
 
-  // ==================== 18 被动属性加成汇总（含水手服攻速加成 & 补光灯狂潮） ====================
+  // ==================== 18 被动属性加成汇总（含水手服攻速、补光灯、虹夏流血减速 & 随机运营事件状态！） ====================
   getStats() {
     const ps = this.passives;
     const sm = this.skinDef.mods;
     const spotOn = (this.spotlightBuffTimer || 0) > 0;
+    let evDmg = 0, evCdMult = 1, evSpdMult = 1, evTakenMult = 1, evGreedMult = 1, evCrit = 0;
+    for (let i = 0; i < this.statusEffects.length; i++) {
+      const ef = this.statusEffects[i];
+      if (ef.dmgMod) evDmg += ef.dmgMod;
+      if (ef.cdMod) evCdMult *= ef.cdMod;
+      if (ef.spdMod) evSpdMult *= ef.spdMod;
+      if (ef.takenMod) evTakenMult *= ef.takenMod;
+      if (ef.greedMod) evGreedMult *= ef.greedMod;
+      if (ef.critMod) evCrit += ef.critMod;
+    }
+    const bleedSlow = (this.player?.bleedSlowTimer || 0) > 0 ? 0.62 : 1.0;
     return {
       maxHp: Math.round(130 * (sm.hpMult || 1) * (1 + (ps.skin || 0) * 0.22 + (ps.powerbank || 0) * 0.12)),
       regen: 0.42 + (ps.skin || 0) * 0.75,
-      cdMult: Math.max(0.26, (sm.cdMult || 1) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1)),
+      cdMult: Math.max(0.24, (sm.cdMult || 1) * (this._permCdMult || 1) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1) * evCdMult),
       bonusProj: ps.keyboard || 0,
       areaMult: (sm.areaMult || 1) * (1 + (ps.oven || 0) * 0.15),
-      dmgMult: (sm.dmgMult || 1) * (1 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0)),
+      dmgMult: Math.max(0.5, (sm.dmgMult || 1) * (1 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0) + evDmg)),
       antiToughMult: 1 + (ps.brochure || 0) * 0.14,
-      moveSpeed: 200 * (sm.spdMult || 1) * (1 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (this.playerSlowFactor || 1),
+      moveSpeed: Math.max(85, 200 * (sm.spdMult || 1) * (this._permSpdMult || 1) * (1 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (this.playerSlowFactor || 1) * bleedSlow * evSpdMult),
       magnetR: 98 * (1 + (ps.shoes || 0) * 0.28),
       ccMult: 1 + (ps.badge || 0) * 0.25,
       dmgReduce: Math.min(0.45, (ps.sunglass || 0) * 0.08),
+      takenMult: evTakenMult,
       bulletDmgReduce: Math.min(0.48, (ps.hypocrisy || 0) * 0.1),
       invulnBonus: (ps.sunglass || 0) * 0.05,
-      greedMult: (sm.greedMult || 1) * (1 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16) * (spotOn ? 1.5 : 1),
-      critChance: Math.min(0.95, 0.14 + (sm.critBonus || 0) + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0)),
+      greedMult: (sm.greedMult || 1) * (1 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16) * (spotOn ? 1.5 : 1) * evGreedMult,
+      critChance: Math.min(0.95, 0.14 + (sm.critBonus || 0) + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0) + evCrit),
       critMult: 1.65 + (ps.cloak || 0) * 0.24,
       projSpdMult: (sm.projSpdMult || 1) * (1 + (ps.filter || 0) * 0.18),
       dashMaxCd: Math.max(1.15, 2.8 * (sm.dashCdMult || 1) * Math.pow(0.88, ps.mask || 0)),
@@ -559,6 +583,191 @@ export class SurvivorEngine {
     });
   }
 
+  addStatusEffect(eff) {
+    const idx = this.statusEffects.findIndex((x) => x.id === eff.id);
+    if (idx >= 0) this.statusEffects[idx] = { ...eff };
+    else this.statusEffects.push({ ...eff });
+  }
+
+  triggerRandomEvent(forcedId = null) {
+    const pool = forcedId
+      ? RANDOM_EVENTS.filter((e) => e.id === forcedId)
+      : RANDOM_EVENTS.filter((e) => e.id !== this.lastRandomEventId);
+    const ev = pool[Math.floor(Math.random() * pool.length)] || RANDOM_EVENTS[0];
+    this.lastRandomEventId = ev.id;
+    this.pendingRandomEvent = ev;
+    this.paused = true;
+    this.clearInput();
+    sound.playNpc();
+    this.cb.onNpcEvent?.({
+      type: "random_event",
+      avatarKey: ev.avatarKey,
+      title: ev.title,
+      quote: ev.quote,
+      coins: this.player.coins,
+      options: ev.options.map((op) => ({
+        id: `re_${ev.id}__${op.id}`,
+        label: op.label,
+        desc: op.desc,
+        disabled: op.cost ? this.player.coins < op.cost : false,
+      })),
+    });
+  }
+
+  resolveRandomEventChoice(evId, optId, forcedRoll = null) {
+    const p = this.player;
+    const ev = RANDOM_EVENTS.find((x) => x.id === evId);
+    const opt = ev?.options.find((o) => o.id === optId);
+    this.pendingRandomEvent = null;
+    let triggeredSubModal = false;
+    if (!ev || !opt) return false;
+
+    const roll = forcedRoll !== null ? forcedRoll : Math.random();
+    const isGood = typeof opt.goodChance === "number" ? roll < opt.goodChance : true;
+
+    if (evId === "academic_expose") {
+      if (optId === "gamble_bluff") {
+        if (isGood) {
+          this._extraDmgBoost = (this._extraDmgBoost || 0) + 0.2;
+          p.coins += 240;
+          sound.playLevelUp();
+          this.cb.onToast?.("✨ 吉！死鸭子嘴硬居然蒙混过关！", "忽悠住新群友：永久全伤 +20%，顺手赚了 +240 昧心钱！", 4.5);
+          this.addFloatText(p.x, p.y - 62, "✨ 嘴硬成功：全伤+20% +240钱", "#8ff7c5", true);
+        } else {
+          const loss = Math.max(1, Math.round(p.maxHp * 0.2));
+          p.hp = Math.max(1, p.hp - loss);
+          this.addStatusEffect({ id: "academic_shame", label: "🎓 学业穿帮手抖(冷却+20%)", positive: false, timer: 25, cdMod: 1.2 });
+          for (let i = 0; i < 3; i++) {
+            const a = (i / 3) * Math.PI * 2;
+            this.spawnEnemy("mech_splitter", p.x + Math.cos(a) * 280, p.y + Math.sin(a) * 280, 1.0, false);
+          }
+          sound.playHurt();
+          this.cb.onToast?.("💀 凶！学业造假彻底穿帮社死！", `掉血 -${loss}，25秒冷却变慢 +20%，并引来 3 只深科大404故障校友！`, 4.8);
+          this.addFloatText(p.x, p.y - 62, `💀 穿帮破防 -${loss}血`, "#ff596a", true);
+        }
+      } else if (optId === "pay_pr" && p.coins >= 180) {
+        p.coins -= 180;
+        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
+        p.shield = Math.min(90, (p.shield || 0) + 18);
+        this.cb.onToast?.("💸 水军删帖控评成功", "花 180 昧心钱稳住局势，回血 25% + 18 护盾！", 3.6);
+      } else {
+        this.addStatusEffect({ id: "play_dead", label: "🏃 退群装死(伤-12% 速+8%)", positive: false, timer: 22, dmgMod: -0.12, spdMod: 1.08 });
+        this.cb.onToast?.("🏃 光速退群装死", "22秒内伤害 -12%，逃命移速 +8%。", 3.4);
+      }
+    } else if (evId === "rant_post") {
+      if (optId === "gamble_rant") {
+        if (isGood) {
+          this.addStatusEffect({ id: "rant_viral", label: "🔥 暴言黑红流量(攻速+26% 暴+18%)", positive: true, timer: 35, cdMod: 0.74, critMod: 0.18, greedMod: 1.6 });
+          triggeredSubModal = this.gainXp(180);
+          sound.playLevelUp();
+          this.cb.onToast?.("✨ 吉！暴言挂人意外吃满黑红流量！", "35秒内攻速 +26%、暴击 +18%、拾钱 +60%，白嫖 +180 XP！", 4.8);
+          this.addFloatText(p.x, p.y - 62, "🔥 黑红爆火：攻速暴击飙升！", "#ffe066", true);
+        } else {
+          this.addStatusEffect({ id: "rant_backfire", label: "💀 暴言反噬(承伤+25%)", positive: false, timer: 30, takenMod: 1.25 });
+          for (let i = 0; i < 3; i++) {
+            const a = (i / 3) * Math.PI * 2;
+            const k = i === 0 ? "mech_reflector" : i === 1 ? "mech_vampire" : "mech_warden";
+            this.spawnEnemy(k, p.x + Math.cos(a) * 300, p.y + Math.sin(a) * 300, 1.05, true);
+          }
+          sound.playBossWarn();
+          this.cb.onToast?.("💀 凶！暴言挂人彻底翻车全网炎上！", "30秒内受到伤害 +25%，并引来红眼机制怪小队围剿！", 4.8);
+          this.addFloatText(p.x, p.y - 62, "💀 暴言翻车：全网集火！", "#ff4d61", true);
+        }
+      } else if (optId === "gamble_victim") {
+        if (isGood) {
+          p.shield = Math.min(95, (p.shield || 0) + 48);
+          p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.28));
+          sound.playLevelUp();
+          this.cb.onToast?.("✨ 吉！『杀死过去的自己』骗到同情！", "获得 48 点厚颜护盾 + 回血 28%！", 4.0);
+        } else {
+          const loss = Math.max(1, Math.round(p.maxHp * 0.15));
+          p.hp = Math.max(1, p.hp - loss);
+          p.coins = Math.max(0, p.coins - 110);
+          sound.playHurt();
+          this.cb.onToast?.("💀 凶！网友根本不吃洗白小作文！", `被群嘲掉血 -${loss}，并损失 110 昧心钱！`, 4.0);
+        }
+      } else {
+        const loss = Math.max(1, Math.round(p.hp * 0.1));
+        p.hp = Math.max(1, p.hp - loss);
+        this.cb.onToast?.("🤐 忍气吞声憋出内伤", `掉了 ${loss} 点血，但躲过全网炎上。`, 3.2);
+      }
+    } else if (evId === "sailor_voice") {
+      if (optId === "gamble_act") {
+        if (isGood) {
+          this._permCdMult = Math.max(0.65, (this._permCdMult || 1) * 0.93);
+          this._permSpdMult = (this._permSpdMult || 1) * 1.05;
+          sound.playLevelUp();
+          this.cb.onToast?.("✨ 吉！强行夹嗓子竟然蒙混过关！", "厚脸皮大突破：永久攻速冷却 -7%，移速 +5%！", 4.4);
+        } else {
+          this.addStatusEffect({ id: "voice_cracked", label: "🎀 漏原声社死(移速-22%)", positive: false, timer: 18, spdMod: 0.78 });
+          for (let i = 0; i < 3; i++) {
+            const a = (i / 3) * Math.PI * 2;
+            this.spawnEnemy(i % 2 === 0 ? "cos_photog" : "bestie", p.x + Math.cos(a) * 280, p.y + Math.sin(a) * 280, 1.0, false);
+          }
+          sound.playHurt();
+          this.cb.onToast?.("💀 凶！原声响彻漫展当场社死！", "18秒移速 -22%，漫展摄影师与拆穿先锋围了上来！", 4.4);
+        }
+      } else if (optId === "pay_battery" && p.coins >= 150) {
+        p.coins -= 150;
+        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
+        this.addStatusEffect({ id: "voice_charged", label: "⚡ 满电夹子音(攻速+15%)", positive: true, timer: 18, cdMod: 0.85 });
+        this.cb.onToast?.("⚡ 急租充电宝救场成功！", "花 150 钱回血 25%，18秒攻速 +15%！", 3.6);
+      }
+    } else if (evId === "edge_fundraise") {
+      if (optId === "gamble_scam") {
+        if (isGood) {
+          p.coins += 460;
+          const wIds = Object.keys(this.weapons);
+          const pick = wIds[Math.floor(Math.random() * wIds.length)];
+          if (pick && this.weapons[pick]) {
+            if (this.weapons[pick].evolved) this.weapons[pick].overLv = (this.weapons[pick].overLv || 0) + 1;
+            else this.weapons[pick].lv = Math.min(MAX_WEAPON_LV, this.weapons[pick].lv + 1);
+          }
+          sound.playChestOpen(false);
+          this.cb.onToast?.("✨ 吉！擦边募捐精准卡线大暴富！", "立得 +460 昧心钱，并免费强化了 1 件现有武器！", 4.5);
+        } else {
+          const lostCoins = Math.round(p.coins * 0.35);
+          p.coins = Math.max(0, p.coins - lostCoins);
+          this.addStatusEffect({ id: "scam_exposed", label: "📉 募捐翻车(伤害-18%)", positive: false, timer: 25, dmgMod: -0.18 });
+          this.spawnEnemy("mech_reflector", p.x + 250, p.y, 1.1, true);
+          sound.playHurt();
+          this.cb.onToast?.("💀 凶！萌新早看过避雷贴反手举报！", `损失 ${lostCoins} 昧心钱，25秒伤害 -18%，并引来红眼反伤取证员！`, 4.6);
+        }
+      } else {
+        p.shield = Math.min(90, (p.shield || 0) + 24);
+        triggeredSubModal = this.gainXp(90);
+        this.cb.onToast?.("🛡️ 稳健放弃擦边募捐", "获得 24 点虚伪护盾 + 90 经验！", 3.2);
+      }
+    } else if (evId === "group_mutiny") {
+      if (optId === "gamble_muteall") {
+        if (isGood) {
+          this.enemyProjs = this.enemyProjs.filter((ep) => ep.abyssBullet);
+          this._extraDmgBoost = (this._extraDmgBoost || 0) + 0.18;
+          this._enemyHpCurseMult = (this._enemyHpCurseMult || 1) * 1.1;
+          sound.playLevelUp();
+          this.cb.onToast?.("✨ 吉！土皇帝全员禁言强行压场！", "清空普通敌弹、永久伤害 +18%（怪物血量 +10%）！", 4.5);
+        } else {
+          if (this.followers.length > 0) {
+            this.followers.pop();
+            this.cb.onToast?.("💀 凶！乱踢人把真龙小弟也踢跑了！", "失去了 1 名随行龙小弟，且 24 秒移速 -16%！", 4.6);
+          } else {
+            const loss = Math.max(1, Math.round(p.maxHp * 0.22));
+            p.hp = Math.max(1, p.hp - loss);
+            this.cb.onToast?.("💀 凶！全群暴动群起而攻！", `损失 ${loss} 血量，且 24 秒移速 -16%！`, 4.6);
+          }
+          this.addStatusEffect({ id: "group_mutiny_slow", label: "💬 内讧慌乱(移速-16%)", positive: false, timer: 24, spdMod: 0.84 });
+          sound.playHurt();
+        }
+      } else if (optId === "pay_redpacket" && p.coins >= 200) {
+        p.coins -= 200;
+        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.38));
+        p.shield = Math.min(90, (p.shield || 0) + 24);
+        this.cb.onToast?.("💸 发群红包强行洗地成功", "花 200 钱回血 38% + 24 护盾！", 3.6);
+      }
+    }
+
+    return triggeredSubModal;
+  }
   triggerNpcInteraction() {
     this.npcCountMet++;
     this.paused = true;
@@ -575,35 +784,45 @@ export class SurvivorEngine {
       options: [
         {
           id: "recruit",
-          label: canRecruit ? "🤝 画饼招募随行护卫（-140 昧心钱）" : "🤝 给随行小弟打鸡血（-120 昧心钱）",
+          label: canRecruit ? "🤝 画饼招募随行护卫（-160 昧心钱）" : "🤝 给随行小弟打鸡血（-140 昧心钱）",
           desc: canRecruit
             ? `招募 1 名永久随行龙小弟（当前 ${this.followers.length}/3）：自动吸钞票、发弹弓、危急替挡致命伤！`
             : "全随行龙小弟攻速与弹弓伤害永久 +30%！",
-          disabled: this.player.coins < (canRecruit ? 140 : 120),
+          disabled: this.player.coins < (canRecruit ? 160 : 140),
         },
         {
           id: "slot",
-          label: canExpandSlot ? `🛒 黑心黑市：武器&被动上限 +1 槽（-240 钱）` : "🛒 黑心黑市：全武器伤害 +16%（-200 钱）",
+          label: canExpandSlot ? `🛒 黑心黑市：武器&被动上限 +1 槽（-260 钱）` : "🛒 黑心黑市：全武器伤害 +16%（-220 钱）",
           desc: canExpandSlot
             ? `把装备上限扩充至 ${this.maxWeapons + 1} 武器 + ${this.maxPassives + 1} 被动（最高 10 槽无尽神装！）`
             : "后期地狱增伤 +16% 并立刻恢复 45% 血量！",
-          disabled: this.player.coins < (canExpandSlot ? 240 : 200),
+          disabled: this.player.coins < (canExpandSlot ? 260 : 220),
         },
         {
           id: "freeload",
           label: "😏 嘴硬吹牛白嫖（免费）",
-          desc: "洋洋得意表示“我又没犯罪”，顺手白嫖 +140 经验与 +70 昧心钱。",
+          desc: "洋洋得意表示“我又没犯罪”，顺手白嫖 +120 经验与 +60 昧心钱。",
         },
       ],
     });
   }
 
-  resolveNpcChoice(optionId) {
+  resolveNpcChoice(optionId, forcedRoll = null) {
     const p = this.player;
     let triggeredSubModal = false;
+    if (optionId && optionId.startsWith("re_")) {
+      const raw = optionId.slice(3);
+      const sep = raw.indexOf("__");
+      if (sep > 0) {
+        triggeredSubModal = this.resolveRandomEventChoice(raw.slice(0, sep), raw.slice(sep + 2), forcedRoll);
+      }
+      if (!triggeredSubModal) this.paused = false;
+      this.emitHud();
+      return triggeredSubModal;
+    }
     if (optionId === "recruit") {
-      if (this.followers.length < 3 && p.coins >= 140) {
-        p.coins -= 140;
+      if (this.followers.length < 3 && p.coins >= 160) {
+        p.coins -= 160;
         this.recruitedEver = true;
         const a = (this.followers.length / 3) * Math.PI * 2;
         this.followers.push({
@@ -615,27 +834,27 @@ export class SurvivorEngine {
           facing: 1,
         });
         this.addFloatText(p.x, p.y - 60, "🧢 招募到呆萌龙小弟！", "#72f5b4", true);
-      } else if (p.coins >= 120) {
-        p.coins -= 120;
+      } else if (p.coins >= 140) {
+        p.coins -= 140;
         this.followers.forEach((f) => (f.dmgBoost *= 1.3));
         this.addFloatText(p.x, p.y - 60, "🧢 小弟狂热加成 +30%！", "#ffe066", true);
       }
     } else if (optionId === "slot") {
-      if (this.maxWeapons < 10 && p.coins >= 240) {
-        p.coins -= 240;
+      if (this.maxWeapons < 10 && p.coins >= 260) {
+        p.coins -= 260;
         this.maxWeapons++;
         this.maxPassives++;
         this.addFloatText(p.x, p.y - 60, `🔓 槽位突破至 ${this.maxWeapons} 格！`, "#ffe066", true);
-      } else if (p.coins >= 200) {
-        p.coins -= 200;
+      } else if (p.coins >= 220) {
+        p.coins -= 220;
         this._extraDmgBoost = (this._extraDmgBoost || 0) + 0.16;
         p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.45));
         this.addFloatText(p.x, p.y - 60, "🔥 黑市伤害 +16% & 回血！", "#ff8c66", true);
       }
     } else if (optionId === "freeload") {
-      triggeredSubModal = this.gainXp(140);
-      p.coins += 70;
-      this.addFloatText(p.x, p.y - 54, "😏 嘴硬白嫖 +140XP", "#7ce0ff");
+      triggeredSubModal = this.gainXp(120);
+      p.coins += 60;
+      this.addFloatText(p.x, p.y - 54, "😏 嘴硬白嫖 +120XP", "#7ce0ff");
     } else if (optionId === "relic_szust_greed") {
       this._extraDmgBoost = (this._extraDmgBoost || 0) + 0.22;
       this._enemyHpCurseMult = (this._enemyHpCurseMult || 1) * 1.2;
@@ -833,7 +1052,7 @@ export class SurvivorEngine {
     if (p.xp >= p.xpNeed) {
       p.xp -= p.xpNeed;
       p.level++;
-      p.xpNeed = Math.round(30 + p.level * 22 + Math.pow(p.level, 1.36) * 5.8);
+      p.xpNeed = Math.round(32 + p.level * 24 + Math.pow(p.level, 1.42) * 6.5);
       this.paused = true;
       this.clearInput();
       sound.playLevelUp();
@@ -849,9 +1068,19 @@ export class SurvivorEngine {
 
     this.time += dt;
     if (this.spotlightBuffTimer > 0) this.spotlightBuffTimer = Math.max(0, this.spotlightBuffTimer - dt);
+    for (let i = 0; i < this.statusEffects.length; i++) this.statusEffects[i].timer -= dt;
+    compactInPlace(this.statusEffects, (ef) => ef.timer > 0);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 30);
     if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.5);
     this._st = this.getStats();
+
+    // 局内随机突发运营事件计时（正负向随机风险抉择，增加运营博弈难度！）
+    this.randomEventTimer -= dt;
+    if (this.randomEventTimer <= 0 && !this.player.dead) {
+      this.randomEventTimer = 54 + Math.random() * 10;
+      this.triggerRandomEvent();
+      return;
+    }
 
     this.updateWaveDirector(dt);
     if (!this.running || this.paused) return;
@@ -939,9 +1168,9 @@ export class SurvivorEngine {
         }
       }
     } else if (!this.endlessMode) {
-      // 第 1 轮 4 位定时大 Boss（含 225s 双形态秦川→淮晚 & 280s 漫展反诈总督察！）
-      for (const bdef of BOSS_DEFS.slice(0, 4)) {
-        if (this.time >= bdef.spawnTime && !this.spawnedBossIds.has(bdef.id)) {
+      // 第 1 轮定时大 Boss（含 75s 技术组长 / 125s 虹夏 / 175s 副群主 / 225s 秦川→淮晚 / 280s 漫展总督察！）
+      for (const bdef of BOSS_DEFS) {
+        if (typeof bdef.spawnTime === "number" && this.time >= bdef.spawnTime && !this.spawnedBossIds.has(bdef.id)) {
           this.spawnedBossIds.add(bdef.id);
           this.spawnBoss(bdef, 1);
         }
@@ -1166,6 +1395,9 @@ export class SurvivorEngine {
       isMilestoneFinal: !!bdef.isMilestoneFinal && !this.endlessMode,
       isSzustBoss: !!bdef.isSzustBoss,
       isAmbushBoss: !!bdef.isAmbushBoss,
+      isHongxia: !!bdef.isHongxia,
+      hongxiaSkillCd: 2.2,
+      hongxiaSkillIdx: 0,
       isTwoFormHuaiwan: !!bdef.isTwoFormHuaiwan,
       isHuaiwan: false,
       isBoss: true,
@@ -1288,6 +1520,29 @@ export class SurvivorEngine {
       p.hp = Math.min(p.maxHp, p.hp + st.regen * dt);
     }
 
+    // 虹夏一技能穿血直线附带的【3秒减速 + 流血】持续掉血结算！
+    if (p.bleedSlowTimer > 0) p.bleedSlowTimer = Math.max(0, p.bleedSlowTimer - dt);
+    if (p.bleedTimer > 0 && !p.dead) {
+      p.bleedTimer = Math.max(0, p.bleedTimer - dt);
+      p.bleedTick -= dt;
+      if (p.bleedTick <= 0) {
+        p.bleedTick = 0.5;
+        const bleedDmg = Math.max(4, Math.round(p.maxHp * 0.035));
+        p.hp = Math.max(0, p.hp - bleedDmg);
+        this.spawnParticles(p.x, p.y - 22, "#ff1e3c", 4, 110);
+        this.addFloatText(p.x, p.y - 58, `🩸 -${bleedDmg} 流血`, "#ff3b5c", false);
+        if (p.hp <= 0) {
+          p.dead = true;
+          p.mood = "defeated";
+          this.running = false;
+          sound.playDeath();
+          const ending = this.resolveEnding(false);
+          this.cb.onGameOver?.(this.getRunSummary(false, ending));
+          return;
+        }
+      }
+    }
+
     let mx = 0, my = 0;
     if (this.joyVec.active) {
       mx = this.joyVec.x; my = this.joyVec.y;
@@ -1404,8 +1659,8 @@ export class SurvivorEngine {
   damagePlayer(rawDmg, isBullet = false) {
     const p = this.player;
     if (p.dead || p.invulnTimer > 0) return;
-    const st = this.getStats();
-    let dmg = Math.max(1, Math.round(rawDmg * (1 - st.dmgReduce) * (isBullet ? 1 - st.bulletDmgReduce : 1)));
+    const st = this._st || this.getStats();
+    let dmg = Math.max(1, Math.round(rawDmg * (1 - st.dmgReduce) * (isBullet ? 1 - st.bulletDmgReduce : 1) * (st.takenMult || 1)));
 
     if (p.hp - dmg <= 0 && this.followers.length > 0) {
       this.followers.pop();
@@ -1446,6 +1701,39 @@ export class SurvivorEngine {
       const ending = this.resolveEnding(false);
       this.cb.onGameOver?.(this.getRunSummary(false, ending));
     }
+  }
+
+  // 百分比最大血量重伤（虹夏二技能远距离斩击：精确削去血量上限 20%！翻滚无敌帧可闪避）
+  damagePlayerPercent(ratio, label = "重斩") {
+    const p = this.player;
+    if (p.dead || p.dashTimer > 0) return false;
+    const dmg = Math.max(1, Math.round(p.maxHp * ratio));
+    if (p.hp - dmg <= 0 && this.followers.length > 0) {
+      this.followers.pop();
+      p.hp = Math.round(p.maxHp * 0.4);
+      p.invulnTimer = 1.6;
+      this.shake = 10;
+      sound.playBomb();
+      this.addFloatText(p.x, p.y - 68, "🧢 龙小弟替你挡下了 20% 斩击！", "#72f5b4", true);
+      return true;
+    }
+    p.hp = Math.max(0, p.hp - dmg);
+    p.invulnTimer = Math.max(p.invulnTimer, 0.35);
+    p.hitFlash = 0.22;
+    this.shake = Math.max(this.shake, 9);
+    sound.playHurt();
+    this.setMood("hurt", 1.1);
+    this.spawnParticles(p.x, p.y - 22, "#ff1e3c", 10, 200);
+    this.addFloatText(p.x, p.y - 60, `💥 ${label} -${dmg} (20%上限!)`, "#ff3b52", true);
+    if (p.hp <= 0) {
+      p.dead = true;
+      p.mood = "defeated";
+      this.running = false;
+      sound.playDeath();
+      const ending = this.resolveEnding(false);
+      this.cb.onGameOver?.(this.getRunSummary(false, ending));
+    }
+    return true;
   }
 
   // ==================== 战斗命中与掉落（空间网格加速 + 机制怪结算） ====================
@@ -1941,6 +2229,62 @@ export class SurvivorEngine {
   }
 
   tickBossSkills(b, dx, dy, d, dt) {
+    // 新 Boss【虹夏】专属双技能系统：
+    // 一技能：蓄力 3.0 秒（红色虚线标注路径）→ 射出穿血直线（命中附带 3 秒减速 + 流血）
+    // 二技能：长方形预警区 → 远距离斩击（命中直接造成血量上限 20% 伤害！）
+    if (b.isHongxia) {
+      if (b.phase === 1 && b.hp <= b.maxHp * 0.55) {
+        b.phase = 2;
+        b.speed *= 1.15;
+        this.shake = 9;
+        sound.playBossWarn();
+        this.spawnParticles(b.x, b.y - 30, "#ff3b5c", 14, 240);
+        this.cb.onToast?.("🔥 Boss【虹夏】二阶段猩红觉醒！", "穿血直线蓄力与 20% 远距离斩击频率全面加快！", 4.2);
+        this.addSpeechBubble(b, "虹夏：动真格了——看紧红色虚线和长方形斩击区！", "rgba(44, 10, 22, 0.95)", "#ff3b5c", 3.4);
+      }
+      b.hongxiaSkillCd -= dt;
+      if (b.hongxiaSkillCd <= 0) {
+        const useSkill1 = b.hongxiaSkillIdx % 2 === 0;
+        b.hongxiaSkillIdx++;
+        const ang = Math.atan2(dy, dx);
+        if (useSkill1) {
+          // 一技能：蓄力 3.0 秒 + 红色虚线预警 → 穿血直线攻击（附带 3 秒减速 + 流血）
+          this.hongxiaLasers.push({
+            owner: b,
+            x: b.x,
+            y: b.y - 26,
+            ang,
+            len: 780,
+            charge: 3.0,
+            maxCharge: 3.0,
+            active: 0.28,
+            hit: false,
+            dmg: Math.round(b.dmg * 1.15),
+          });
+          this.addSpeechBubble(b, "虹夏：蓄力3秒——穿血直线瞄准中！(注意红虚线)", "rgba(44, 10, 22, 0.94)", "#ff2a48", 3.0);
+          b.hongxiaSkillCd = b.phase === 2 ? 4.8 : 5.8;
+        } else {
+          // 二技能：长方形预警 → 远距离斩击（被斩到造成血量上限 20% 伤害！）
+          this.hongxiaSlashes.push({
+            owner: b,
+            x: b.x,
+            y: b.y - 20,
+            ang,
+            len: 460,
+            halfW: 44,
+            warn: b.phase === 2 ? 1.1 : 1.28,
+            maxWarn: b.phase === 2 ? 1.1 : 1.28,
+            active: 0.24,
+            hit: false,
+          });
+          sound.playBossWarn();
+          this.addSpeechBubble(b, "虹夏：远距离猩红斩击！(避开长方形预警)", "rgba(44, 10, 22, 0.94)", "#ff6b6b", 2.4);
+          b.hongxiaSkillCd = b.phase === 2 ? 3.8 : 4.8;
+        }
+      }
+      return;
+    }
+
     // 双形态 Boss：秦川(温柔形态) → 淮晚(纯黑终极形态)！
     if (b.isTwoFormHuaiwan && b.phase === 1) {
       b.phase1Elapsed = (b.phase1Elapsed || 0) + dt;
@@ -2097,7 +2441,7 @@ export class SurvivorEngine {
     for (let i = this.thrownBombs.length - 1; i >= 0; i--) {
       const tb = this.thrownBombs[i];
       tb.t += dt;
-      if (tb.targetRef && !tb.targetRef.dead && tb.t < tb.dur * 0.78) {
+      if (tb.targetRef && !tb.targetRef.dead) {
         tb.tx = tb.targetRef.x;
         tb.ty = tb.targetRef.y;
       }
@@ -2222,6 +2566,76 @@ export class SurvivorEngine {
       }
     }
     compactInPlace(this.bossBeams, (bm) => bm.warn > 0 || bm.active > 0);
+
+    // 虹夏一技能：蓄力 3 秒红色虚线 → 穿血直线攻击（命中附带 3 秒减速与流血！）
+    for (let i = 0; i < this.hongxiaLasers.length; i++) {
+      const hl = this.hongxiaLasers[i];
+      if (hl.charge > 0) {
+        hl.charge -= dt;
+        if (hl.owner && !hl.owner.dead) {
+          hl.x = hl.owner.x;
+          hl.y = hl.owner.y - 26;
+          // 前 2.1 秒平滑微调追踪龙哥，最后 0.9 秒锁定红虚线给玩家走位/翻滚躲避！
+          if (hl.charge > 0.9) {
+            hl.ang = Math.atan2(p.y - 18 - hl.y, p.x - hl.x);
+          }
+        }
+        if (hl.charge <= 0) {
+          sound.playThunder();
+          this.shake = Math.max(this.shake, 7);
+        }
+      } else {
+        hl.active -= dt;
+        if (!hl.hit && !p.dead && p.dashTimer <= 0) {
+          const x1 = hl.x, y1 = hl.y;
+          const x2 = x1 + Math.cos(hl.ang) * hl.len;
+          const y2 = y1 + Math.sin(hl.ang) * hl.len;
+          const dx = x2 - x1, dy = y2 - y1;
+          const len2 = dx * dx + dy * dy || 1;
+          const t = clamp(((p.x - x1) * dx + (p.y - 18 - y1) * dy) / len2, 0, 1);
+          const cx = x1 + t * dx, cy = y1 + t * dy;
+          if (distSq(cx, cy, p.x, p.y - 18) <= (15 + p.r) * (15 + p.r)) {
+            hl.hit = true;
+            this.damagePlayer(hl.dmg, true);
+            if (!p.dead) {
+              p.bleedTimer = 3.0;
+              p.bleedSlowTimer = 3.0;
+              p.bleedTick = 0.5;
+              this.addFloatText(p.x, p.y - 68, "🩸 穿血命中：减速+流血 3秒!", "#ff2a48", true);
+            }
+          }
+        }
+      }
+    }
+    compactInPlace(this.hongxiaLasers, (hl) => (hl.charge > 0 && (!hl.owner || !hl.owner.dead)) || hl.active > 0);
+
+    // 虹夏二技能：长方形预警 → 远距离斩击（命中直接造成血量上限 20% 伤害！）
+    for (let i = 0; i < this.hongxiaSlashes.length; i++) {
+      const hs = this.hongxiaSlashes[i];
+      if (hs.warn > 0) {
+        hs.warn -= dt;
+        if (hs.warn <= 0) {
+          sound.playSlash();
+          sound.playBomb();
+          this.shake = Math.max(this.shake, 8);
+        }
+      } else {
+        hs.active -= dt;
+        if (!hs.hit && !p.dead && p.dashTimer <= 0) {
+          const rx = p.x - hs.x;
+          const ry = p.y - 16 - hs.y;
+          const ca = Math.cos(-hs.ang);
+          const sa = Math.sin(-hs.ang);
+          const lx = rx * ca - ry * sa;
+          const ly = rx * sa + ry * ca;
+          if (lx >= -14 && lx <= hs.len + p.r * 0.6 && Math.abs(ly) <= hs.halfW + p.r * 0.55) {
+            hs.hit = true;
+            this.damagePlayerPercent(0.20, "虹夏斩击");
+          }
+        }
+      }
+    }
+    compactInPlace(this.hongxiaSlashes, (hs) => (hs.warn > 0 && (!hs.owner || !hs.owner.dead)) || hs.active > 0);
   }
 
   updateGemsAndPickups(dt) {
@@ -2348,6 +2762,18 @@ export class SurvivorEngine {
   }
 
   emitHud() {
+    const activeStatuses = [];
+    if (this.player.bleedTimer > 0 || this.player.bleedSlowTimer > 0) {
+      const t = Math.max(this.player.bleedTimer, this.player.bleedSlowTimer);
+      activeStatuses.push({ label: `🩸 流血+减速 ${t.toFixed(1)}s`, positive: false });
+    }
+    if (this.spotlightBuffTimer > 0) {
+      activeStatuses.push({ label: `📸 补光狂潮 ${Math.ceil(this.spotlightBuffTimer)}s`, positive: true });
+    }
+    for (let i = 0; i < this.statusEffects.length; i++) {
+      const ef = this.statusEffects[i];
+      activeStatuses.push({ label: `${ef.label} ${Math.ceil(ef.timer)}s`, positive: ef.positive });
+    }
     this.cb.onHud?.({
       player: this.player,
       bosses: this.activeBosses.filter((b) => !b.dead),
@@ -2356,6 +2782,7 @@ export class SurvivorEngine {
       endlessMode: this.endlessMode,
       endlessCycle: this.endlessCycle,
       endlessModifiers: this.endlessModifiers,
+      activeStatuses,
       followersCount: this.followers.length,
       weapons: this.weapons,
       passives: this.passives,
@@ -2609,6 +3036,79 @@ export class SurvivorEngine {
         ctx.fillRect(bm.x - bm.r * 0.45, bm.y - 360, bm.r * 0.9, 360);
         ctx.fillStyle = bm.isDark ? "#ff2a48" : "#fff6db";
         ctx.fillRect(bm.x - bm.r * 0.14, bm.y - 360, bm.r * 0.28, 360);
+      }
+      ctx.restore();
+    }
+
+    // 虹夏一技能渲染：蓄力 3 秒红色虚线路径 → 穿血猩红直线光束！
+    for (let i = 0; i < this.hongxiaLasers.length; i++) {
+      const hl = this.hongxiaLasers[i];
+      const x2 = hl.x + Math.cos(hl.ang) * hl.len;
+      const y2 = hl.y + Math.sin(hl.ang) * hl.len;
+      ctx.save();
+      if (hl.charge > 0) {
+        const locked = hl.charge <= 0.9;
+        ctx.strokeStyle = locked ? "#ff1c38" : "rgba(255, 42, 72, 0.85)";
+        ctx.lineWidth = locked ? 2.8 : 2.0;
+        ctx.setLineDash([11, 7]);
+        ctx.beginPath();
+        ctx.moveTo(hl.x, hl.y);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // 蓄力倒计时标注
+        ctx.fillStyle = "#ff4058";
+        ctx.font = "bold 11px Microsoft YaHei, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`穿血蓄力 ${hl.charge.toFixed(1)}s`, hl.x, hl.y - 34);
+      } else {
+        const a = clamp(hl.active / 0.28, 0, 1);
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = "#b80022";
+        ctx.lineWidth = 22 * a + 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(hl.x, hl.y);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.strokeStyle = "#ff4260";
+        ctx.lineWidth = 10 * a + 2;
+        ctx.stroke();
+        ctx.strokeStyle = "#ffe6eb";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 虹夏二技能渲染：长方形红色预警区 → 远距离猩红金斩击波！
+    for (let i = 0; i < this.hongxiaSlashes.length; i++) {
+      const hs = this.hongxiaSlashes[i];
+      ctx.save();
+      ctx.translate(hs.x, hs.y);
+      ctx.rotate(hs.ang);
+      if (hs.warn > 0) {
+        const prog = 1 - hs.warn / hs.maxWarn;
+        ctx.fillStyle = `rgba(255, 36, 68, ${0.14 + prog * 0.22})`;
+        ctx.fillRect(0, -hs.halfW, hs.len, hs.halfW * 2);
+        // 渐进填充条提示斩击即将落下
+        ctx.fillStyle = "rgba(255, 48, 80, 0.28)";
+        ctx.fillRect(0, -hs.halfW, hs.len * prog, hs.halfW * 2);
+        ctx.strokeStyle = "#ff2a48";
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([8, 5]);
+        ctx.strokeRect(0, -hs.halfW, hs.len, hs.halfW * 2);
+        ctx.setLineDash([]);
+      } else {
+        const a = clamp(hs.active / 0.24, 0, 1);
+        ctx.globalAlpha = a;
+        ctx.fillStyle = "rgba(220, 18, 52, 0.72)";
+        ctx.fillRect(0, -hs.halfW, hs.len, hs.halfW * 2);
+        ctx.fillStyle = "#fff0cc";
+        ctx.fillRect(0, -hs.halfW * 0.22, hs.len, hs.halfW * 0.44);
+        ctx.strokeStyle = "#ffe066";
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(0, -hs.halfW, hs.len, hs.halfW * 2);
       }
       ctx.restore();
     }

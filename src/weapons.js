@@ -306,7 +306,7 @@ export function updateAllWeapons(eng, dt) {
       const desired = w.evolved ? 3 + st.bonusProj : 1 + Math.floor(w.lv / 2) + st.bonusProj;
       const baseDmg = Math.round((w.evolved ? 116 * getOverMult(w) : WEAPONS.giftbox.baseDmg * (1 + (w.lv - 1) * 0.28)) * st.dmgMult);
       const { count, dmg } = capCountWithDmg(desired, 2, baseDmg);
-      const targets = eng.findNearestEnemies(p.x, p.y, count);
+      const targets = eng.findHighPriorityEnemies(p.x, p.y, 540, count);
       for (let i = 0; i < count; i++) {
         const tgt = targets[i % Math.max(1, targets.length)];
         const tx = tgt ? tgt.x : p.x + (Math.random() - 0.5) * 240;

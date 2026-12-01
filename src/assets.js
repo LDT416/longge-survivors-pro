@@ -65,6 +65,10 @@ export const MANIFEST = {
   boss_qinchuan_p1: "./assets/sprites/boss_qinchuan_p1.png",
   boss_huaiwan_p2: "./assets/sprites/boss_huaiwan_p2.png",
   boss_szust_dean: "./assets/sprites/boss_szust_dean.png",
+  boss_hongxia_p1: "./assets/sprites/boss_hongxia_p1.png",
+  boss_hongxia_p2: "./assets/sprites/boss_hongxia_p2.png",
+  evt_academic_expose: "./assets/sprites/evt_academic_expose.png",
+  evt_rant_post: "./assets/sprites/evt_rant_post.png",
 
   // 城市街景障碍物、可击破物件 & 地图奇遇祭坛
   prop_newsstand: "./assets/sprites/prop_newsstand.png",
@@ -200,7 +204,7 @@ class AssetBank {
             const img = new Image();
             img.onload = () => finish(img);
             img.onerror = () => finish(null);
-            img.src = src + "?v=4";
+            img.src = src + "?v=5";
           })
       )
     );
