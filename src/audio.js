@@ -9,6 +9,13 @@ class SurvivorAudio {
     this.gemStreak = 0;
     this.gemResetAt = 0;
     this.lastHitAt = 0;
+    this.lastGemAt = 0;
+    this.lastSlashAt = 0;
+    this.lastBlockAt = 0;
+    this.lastBackstabAt = 0;
+    this.lastThunderAt = 0;
+    this.lastBombAt = 0;
+    this._noiseBuf = null;
     this.mode = "normal"; // normal | boss | endless
   }
 
@@ -49,12 +56,14 @@ class SurvivorAudio {
   noise(dur, vol = 0.07, cutoff = 1800, delay = 0) {
     if (this.muted || !this.ctx || this.ctx.state !== "running") return;
     const now = this.ctx.currentTime + delay;
-    const n = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-    const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    if (!this._noiseBuf) {
+      const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.5));
+      this._noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this._noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
     const src = this.ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = this._noiseBuf;
     const f = this.ctx.createBiquadFilter();
     f.type = "lowpass";
     f.frequency.setValueAtTime(cutoff, now);
@@ -64,12 +73,13 @@ class SurvivorAudio {
     src.connect(f);
     f.connect(g);
     g.connect(this.ctx.destination);
-    src.start(now);
-    src.stop(now + dur + 0.02);
+    src.start(now, 0, Math.min(dur + 0.02, 0.5));
   }
 
   playGem() {
     const now = performance.now();
+    if (now - this.lastGemAt < 55) return;
+    this.lastGemAt = now;
     if (now > this.gemResetAt) this.gemStreak = 0;
     this.gemStreak = Math.min(18, this.gemStreak + 1);
     this.gemResetAt = now + 450;
@@ -79,20 +89,26 @@ class SurvivorAudio {
 
   playHit() {
     const now = performance.now();
-    if (now - this.lastHitAt < 40) return;
+    if (now - this.lastHitAt < 65) return;
     this.lastHitAt = now;
-    this.noise(0.04, 0.05, 1900);
-    this.tone(180 + Math.random() * 60, 0.04, "square", 0.036, 85);
+    this.noise(0.035, 0.045, 1900);
+    this.tone(180 + Math.random() * 60, 0.035, "square", 0.032, 85);
   }
 
   playSlash() {
-    this.noise(0.08, 0.055, 2800);
-    this.tone(320, 0.085, "sawtooth", 0.038, 120);
+    const now = performance.now();
+    if (now - this.lastSlashAt < 90) return;
+    this.lastSlashAt = now;
+    this.noise(0.07, 0.045, 2600);
+    this.tone(320, 0.075, "sawtooth", 0.034, 120);
   }
 
   playThunder() {
-    this.noise(0.22, 0.11, 1200);
-    this.tone(240, 0.2, "sawtooth", 0.075, 55);
+    const now = performance.now();
+    if (now - this.lastThunderAt < 140) return;
+    this.lastThunderAt = now;
+    this.noise(0.18, 0.09, 1200);
+    this.tone(240, 0.18, "sawtooth", 0.065, 55);
   }
 
   playDash() {
@@ -101,11 +117,30 @@ class SurvivorAudio {
   }
 
   playBlock() {
-    this.tone(420, 0.08, "square", 0.05, 220);
+    const now = performance.now();
+    if (now - this.lastBlockAt < 95) return;
+    this.lastBlockAt = now;
+    this.tone(420, 0.07, "square", 0.045, 220);
   }
 
   playBackstab() {
-    this.tone(860, 0.07, "sawtooth", 0.05, 240);
+    const now = performance.now();
+    if (now - this.lastBackstabAt < 100) return;
+    this.lastBackstabAt = now;
+    this.tone(860, 0.065, "sawtooth", 0.045, 240);
+  }
+
+  playHuaiwanTransform() {
+    this.noise(0.42, 0.15, 520);
+    this.tone(110, 0.55, "sawtooth", 0.12, 42);
+    this.tone(82.4, 0.65, "square", 0.09, 36, 0.15);
+    this.tone(220, 0.45, "sawtooth", 0.08, 55, 0.25);
+  }
+
+  playRelic() {
+    [523.25, 659.25, 880, 1174.66].forEach((f, i) =>
+      this.tone(f, 0.14, "triangle", 0.06, null, i * 0.05)
+    );
   }
 
   playHurt() {
@@ -148,8 +183,11 @@ class SurvivorAudio {
   }
 
   playBomb() {
-    this.noise(0.45, 0.17, 900);
-    this.tone(150, 0.42, "sawtooth", 0.12, 38);
+    const now = performance.now();
+    if (now - this.lastBombAt < 120) return;
+    this.lastBombAt = now;
+    this.noise(0.32, 0.14, 900);
+    this.tone(150, 0.34, "sawtooth", 0.1, 38);
   }
 
   playDeath() {

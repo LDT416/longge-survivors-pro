@@ -425,6 +425,19 @@ html, body {
 .boss-bar-head { display: flex; justify-content: space-between; font-size: 11.5px; color: #ffd9a0; font-weight: 800; }
 .boss-track { height: 10px; background: #180c12; border: 1px solid #4d222c; overflow: hidden; }
 .boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #a81024, #ff364f, #ffb347); transition: width 0.08s linear; }
+.boss-fill.huaiwan { background: linear-gradient(90deg, #16061d, #8a0f2e, #ff2a48); box-shadow: 0 0 12px rgba(255, 42, 72, 0.7); }
+.btn-szust {
+  background: linear-gradient(135deg, #1b3668, #286a9e);
+  color: #e8fbff;
+  border: 2px solid #72f0ff;
+  padding: 10px 16px;
+  font-size: 13.5px;
+  font-weight: 900;
+  cursor: pointer;
+  border-radius: 4px;
+  box-shadow: 0 0 14px rgba(114, 240, 255, 0.28);
+}
+.btn-szust:hover { filter: brightness(1.14); transform: translateY(-1px); }
 
 /* 翻滚突围键 */
 .dash-btn {
@@ -572,6 +585,7 @@ html, body {
 .skin-picker { flex: 1; }
 .evo-head { font-size: 12.5px; font-weight: 800; color: var(--gold); margin-bottom: 8px; }
 .skin-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.skin-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .skin-card {
   display: flex;
   align-items: center;

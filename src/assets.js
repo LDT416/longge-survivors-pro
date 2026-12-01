@@ -25,8 +25,9 @@ export const MANIFEST = {
   skin_emperor: "./assets/sprites/skin_emperor.png",
   skin_lotus: "./assets/sprites/skin_lotus.png",
   skin_beggar: "./assets/sprites/skin_beggar.png",
+  skin_sailor: "./assets/sprites/skin_sailor.png",
 
-  // 年轻化敌群 + 龙小弟 NPC
+  // 年轻化敌群 + 龙小弟 NPC + 4大后期机制怪
   enemy_colleague_m: "./assets/sprites/enemy_colleague_m.png",
   enemy_colleague_f: "./assets/sprites/enemy_colleague_f.png",
   enemy_classmate: "./assets/sprites/enemy_classmate.png",
@@ -39,6 +40,10 @@ export const MANIFEST = {
   enemy_cos_photog: "./assets/sprites/enemy_cos_photog.png",
   enemy_cos_coser: "./assets/sprites/enemy_cos_coser.png",
   enemy_cos_vendor: "./assets/sprites/enemy_cos_vendor.png",
+  enemy_mech_reflector: "./assets/sprites/enemy_mech_reflector.png",
+  enemy_mech_vampire: "./assets/sprites/enemy_mech_vampire.png",
+  enemy_mech_splitter: "./assets/sprites/enemy_mech_splitter.png",
+  enemy_mech_warden: "./assets/sprites/enemy_mech_warden.png",
 
   // 清爽防遮挡重绘像素技能特效贴图
   vfx_paper_clean: "./assets/sprites/vfx_paper_clean.png",
@@ -46,7 +51,7 @@ export const MANIFEST = {
   vfx_pie_ring: "./assets/sprites/vfx_pie_ring.png",
   vfx_domain_ring: "./assets/sprites/vfx_domain_ring.png",
 
-  // 5 大 Boss 精灵（含二阶段暴走）
+  // 全量 Boss 精灵（含景三、秦川/淮晚、深科大404打假巡查官！）
   boss1_p1: "./assets/sprites/boss1_p1.png",
   boss1_p2: "./assets/sprites/boss1_p2.png",
   boss2_p1: "./assets/sprites/boss2_p1.png",
@@ -55,18 +60,26 @@ export const MANIFEST = {
   boss3_p2: "./assets/sprites/boss3_p2.png",
   boss4_shadow: "./assets/sprites/boss4_shadow.png",
   boss5_scale: "./assets/sprites/boss5_scale.png",
+  boss_jingsan_p1: "./assets/sprites/boss_jingsan_p1.png",
+  boss_jingsan_p2: "./assets/sprites/boss_jingsan_p2.png",
+  boss_qinchuan_p1: "./assets/sprites/boss_qinchuan_p1.png",
+  boss_huaiwan_p2: "./assets/sprites/boss_huaiwan_p2.png",
+  boss_szust_dean: "./assets/sprites/boss_szust_dean.png",
 
-  // 城市街景障碍物 & 可击破物件
+  // 城市街景障碍物、可击破物件 & 地图奇遇祭坛
   prop_newsstand: "./assets/sprites/prop_newsstand.png",
   prop_lamp: "./assets/sprites/prop_lamp.png",
   prop_vending: "./assets/sprites/prop_vending.png",
   prop_barricade: "./assets/sprites/prop_barricade.png",
+  relic_szust_booth: "./assets/sprites/relic_szust_booth.png",
+  relic_cos_spotlight: "./assets/sprites/relic_cos_spotlight.png",
 
-  // 4 套无缝地面地砖
+  // 5 套无缝地面地砖（含深圳科技大学404虚构校区）
   tile_office: "./assets/tiles/tile_stage1_office.webp",
   tile_campus: "./assets/tiles/tile_stage2_campus.webp",
   tile_alley: "./assets/tiles/tile_stage3_alley.webp",
   tile_tower: "./assets/tiles/tile_stage4_bloodtower.webp",
+  tile_szust: "./assets/tiles/tile_stage5_szust.webp",
 
   // 4 张多结局大 CG
   cg_death_wheel: "./assets/bg/cg_death_wheel.webp",
@@ -91,8 +104,10 @@ export const MANIFEST = {
   w_flashcam: "./assets/icons/w_flashcam.png",
   w_ticket: "./assets/icons/w_ticket.png",
   w_reportbeam: "./assets/icons/w_reportbeam.png",
+  w_diploma: "./assets/icons/w_diploma.png",
+  w_voicechanger: "./assets/icons/w_voicechanger.png",
 
-  // 16 被动神器真像素图标
+  // 18 被动神器真像素图标
   p_skin: "./assets/icons/p_skin.png",
   p_mouth: "./assets/icons/p_mouth.png",
   p_keyboard: "./assets/icons/p_keyboard.png",
@@ -109,8 +124,10 @@ export const MANIFEST = {
   p_powerbank: "./assets/icons/p_powerbank.png",
   p_itabag: "./assets/icons/p_itabag.png",
   p_hypocrisy: "./assets/icons/p_hypocrisy.png",
+  p_brochure: "./assets/icons/p_brochure.png",
+  p_voicechip: "./assets/icons/p_voicechip.png",
 
-  // 16 超武进化真像素图标
+  // 18 超武进化真像素图标
   e_blade: "./assets/icons/e_blade.png",
   e_paper: "./assets/icons/e_paper.png",
   e_phone: "./assets/icons/e_phone.png",
@@ -127,12 +144,16 @@ export const MANIFEST = {
   e_flashcam: "./assets/icons/e_flashcam.png",
   e_ticket: "./assets/icons/e_ticket.png",
   e_reportbeam: "./assets/icons/e_reportbeam.png",
+  e_diploma: "./assets/icons/e_diploma.png",
+  e_voicechanger: "./assets/icons/e_voicechanger.png",
 
   // 高辨识度发光像素敌方弹幕精灵
   proj_sakura: "./assets/icons/proj_sakura.png",
   proj_flash: "./assets/icons/proj_flash.png",
   proj_star: "./assets/icons/proj_star.png",
   proj_alert: "./assets/icons/proj_alert.png",
+  proj_dark: "./assets/icons/proj_dark.png",
+  proj_mirror: "./assets/icons/proj_mirror.png",
 
   // 掉落物、街头补给 & 排行榜徽章
   drop_cash_green: "./assets/icons/drop_cash_green.png",
@@ -179,7 +200,7 @@ class AssetBank {
             const img = new Image();
             img.onload = () => finish(img);
             img.onerror = () => finish(null);
-            img.src = src + "?v=3";
+            img.src = src + "?v=4";
           })
       )
     );

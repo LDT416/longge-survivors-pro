@@ -116,6 +116,14 @@ SHEETS_2X2 = [
     ("sheet_bosses_pro2.png", ["boss3_p1.png", "boss3_p2.png", "boss4_shadow.png", "boss5_scale.png"]),
     ("sheet_props_city.png", ["prop_newsstand.png", "prop_lamp.png", "prop_vending.png", "prop_barricade.png"]),
     ("sheet_vfx_clean.png", ["vfx_paper_clean.png", "vfx_block_clean.png", "vfx_pie_ring.png", "vfx_domain_ring.png"]),
+    ("sheet_sailor_jingsan_szust.png", ["skin_sailor.png", "boss_jingsan_p1.png", "boss_jingsan_p2.png", "boss_szust_dean.png"]),
+    ("sheet_qinchuan_huaiwan_relics.png", ["boss_qinchuan_p1.png", "boss_huaiwan_p2.png", "relic_szust_booth.png", "relic_cos_spotlight.png"]),
+    ("sheet_enemies_mechanics.png", ["enemy_mech_reflector.png", "enemy_mech_vampire.png", "enemy_mech_splitter.png", "enemy_mech_warden.png"]),
+]
+
+SHEETS_2X2_ICONS = [
+    ("sheet_icons_new_weapons.png", ["w_diploma.png", "e_diploma.png", "w_voicechanger.png", "e_voicechanger.png"]),
+    ("sheet_icons_new_passives_proj.png", ["p_brochure.png", "p_voicechip.png", "proj_dark.png", "proj_mirror.png"]),
 ]
 
 HOLLOW_VFX_NAMES = {"vfx_pie_ring.png", "vfx_domain_ring.png"}
@@ -160,7 +168,7 @@ SHEETS_4X4_ICONS = [
     ),
 ]
 
-TILES = ["tile_stage1_office.png", "tile_stage2_campus.png", "tile_stage3_alley.png", "tile_stage4_bloodtower.png"]
+TILES = ["tile_stage1_office.png", "tile_stage2_campus.png", "tile_stage3_alley.png", "tile_stage4_bloodtower.png", "tile_stage5_szust.png"]
 CGS = ["cg_death_wheel.png", "cg_death_island.png", "cg_win_siren.png", "cg_win_betrayal.png"]
 
 
@@ -191,7 +199,7 @@ def slice_grid(sheet_path: str, names: list[str], cols: int, rows: int, out_dir:
         if name in FLIP_H_NAMES:
             trimmed = trimmed.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         # Pad square icons slightly for crisp alignment
-        if cols == 4:
+        if out_dir == ICON_DIR:
             side = max(trimmed.width, trimmed.height)
             sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
             sq.alpha_composite(trimmed, ((side - trimmed.width) // 2, (side - trimmed.height) // 2))
@@ -240,6 +248,12 @@ def main():
         if os.path.exists(p):
             print(f"[Slice 4x4] {fname}")
             all_qa.extend(slice_grid(p, names, 4, 4, ICON_DIR, max_dim=72))
+
+    for fname, names in SHEETS_2X2_ICONS:
+        p = os.path.join(RAW_DIR, fname)
+        if os.path.exists(p):
+            print(f"[Slice 2x2 Icons] {fname}")
+            all_qa.extend(slice_grid(p, names, 2, 2, ICON_DIR, max_dim=72))
 
     for tname in TILES:
         p = os.path.join(RAW_DIR, tname)

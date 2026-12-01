@@ -1,5 +1,5 @@
-// 《卖报纸的小饿龙：无尽清算猎人 Pro》60Hz 高并发地狱弹幕无尽引擎
-// 16 武器(Lv.8+超武突破) / 8~10 槽位 / 群友双子精英 Sakura & 波兰 / 漫展弹幕小队 / 透视不挡视野分层
+// 《卖报纸的小饿龙：无尽清算猎人 Pro》60Hz 吸血鬼幸存者级性能优化无尽引擎
+// 18 武器(溢出弹数转高伤) / 极细防晃眼特效 / 伪装女Boss景三 / 双形态秦川→纯黑淮晚 / 4大机制怪 / 深圳科技大学分支
 
 import { assets } from "./assets.js";
 import { sound } from "./audio.js";
@@ -19,6 +19,7 @@ import {
   MAX_WEAPON_LV,
   PASSIVES,
   PHASE_BANNERS,
+  RELIC_TYPES,
   STAGES,
   WEAPONS,
 } from "./data.js";
@@ -33,6 +34,15 @@ function distSq(ax, ay, bx, by) {
   return dx * dx + dy * dy;
 }
 
+// 原地压缩数组，消除每帧 60Hz 的 .filter() 垃圾回收抖动！
+function compactInPlace(arr, keepFn) {
+  let w = 0;
+  for (let i = 0; i < arr.length; i++) {
+    if (keepFn(arr[i])) arr[w++] = arr[i];
+  }
+  arr.length = w;
+}
+
 export class SurvivorEngine {
   constructor(canvas, callbacks) {
     this.canvas = canvas;
@@ -45,14 +55,16 @@ export class SurvivorEngine {
     this.viewH = 720;
     this.keys = {};
     this.joyVec = { x: 0, y: 0, active: false };
-    this.vfxOpacity = 0.56; // 默认即清透防遮挡；可一键切换 0.28 超清透弹幕视野！
+    this.vfxOpacity = 0.46; // 默认即极细清透防晃眼；可一键切换 0.22 超极简视野！
+    this._enemyGrid = new Map();
+    this._st = null;
 
     this.resetState("default");
   }
 
   toggleClearVfx() {
-    this.vfxOpacity = this.vfxOpacity > 0.4 ? 0.26 : 0.56;
-    return this.vfxOpacity <= 0.4;
+    this.vfxOpacity = this.vfxOpacity > 0.34 ? 0.22 : 0.46;
+    return this.vfxOpacity <= 0.34;
   }
 
   resetState(skinId = "default") {
@@ -62,12 +74,24 @@ export class SurvivorEngine {
     this.flashAlpha = 0;
     this.spawnTimer = 0;
     this.propSpawnTimer = 4.0;
-    this.npcSpawnTimer = 24.0;
+    this.npcSpawnTimer = 22.0;
+    this.relicSpawnTimer = 38.0;
     this.duoSpawnTimer = 95.0; // 95s 首次迎来群友双子精英 Sakura & 波兰！
     this.ringEventTriggered = false;
     this.nextBannerIdx = 0;
     this.spawnedBossIds = new Set();
     this.activeBosses = [];
+
+    this.szustBranch = false;
+    this.szustCompleted = false;
+    this.szustTimer = 0;
+    this.szustBossSpawned = false;
+    this.szustHuaiwanJoined = false;
+    this.jingsanAmbushedCount = 0;
+    this.huaiwanCurseTimer = 48.0;
+    this.spotlightBuffTimer = 0;
+    this._enemyHpCurseMult = 1.0;
+    this.playerSlowFactor = 1.0;
 
     this.endlessMode = false;
     this.endlessCycle = 0;
@@ -75,7 +99,7 @@ export class SurvivorEngine {
     this.nextLoopAt = BASE_STAGE_DURATION;
     this.endlessModifiers = [];
     this.judgementTimer = 6.5;
-    this.endlessSwarmTimer = 36.0;
+    this.endlessSwarmTimer = 38.0;
     this.npcCountMet = 0;
     this.recruitedEver = false;
     this.maxWeapons = 8;  // 武器槽位上限大提升至 8 槽（黑市可扩至 10 槽！）
@@ -135,19 +159,25 @@ export class SurvivorEngine {
     this.blockWalls = [];
     this.thrownBombs = [];
     this.backstabFlashes = [];
+    this.diplomaStrikes = [];
     this.flashRings = [];
     this.laserBeams = [];
+    this.voiceRing = null;
+    this.wardenZones = [];
+    this.vampireTethers = [];
     this.summons = [];
     this.followers = [];
     this.npcs = [];
+    this.relics = [];
     this.gems = [];
     this.pickups = [];
     this.props = [];
     this.obstacles = [];
     this.particles = [];
     this.floatTexts = [];
-    this.speechBubbles = []; // 群友 Sakura/波兰 & 漫展小伙伴骂龙 + 龙哥犯贱嘴炮气泡！
+    this.speechBubbles = []; // 群友 Sakura/波兰 & 景三/秦川/淮晚 & 漫展小伙伴骂龙 + 龙哥犯贱嘴炮气泡！
     this.afterimages = [];
+    this._st = this.getStats();
   }
 
   startNewRun(skinId = "default") {
@@ -157,7 +187,7 @@ export class SurvivorEngine {
 
     for (let i = 0; i < 3; i++) this.spawnPropNearPlayer(290 + i * 130);
     for (let i = 0; i < 6; i++) this.spawnObstacleNearPlayer(260 + Math.random() * 520);
-    this.spawnNpcNearPlayer(340);
+    this.spawnNpcNearPlayer(340, false); // 开局首个必为真龙小弟，方便建立信任，下一个就有景三伪装！
     for (let i = 0; i < 7; i++) this.spawnEnemy(i % 2 === 0 ? "colleague_m" : "colleague_f");
 
     sound.startBgm("normal");
@@ -204,34 +234,37 @@ export class SurvivorEngine {
     this.addFloatText(p.x, p.y - 54, "滑步突围!", "#ffe082");
   }
 
-  // ==================== 16 被动属性加成汇总 ====================
+  // ==================== 18 被动属性加成汇总（含水手服攻速加成 & 补光灯狂潮） ====================
   getStats() {
     const ps = this.passives;
     const sm = this.skinDef.mods;
+    const spotOn = (this.spotlightBuffTimer || 0) > 0;
     return {
       maxHp: Math.round(130 * (sm.hpMult || 1) * (1 + (ps.skin || 0) * 0.22 + (ps.powerbank || 0) * 0.12)),
       regen: 0.42 + (ps.skin || 0) * 0.75,
-      cdMult: Math.max(0.32, (sm.cdMult || 1) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08)),
+      cdMult: Math.max(0.26, (sm.cdMult || 1) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1)),
       bonusProj: ps.keyboard || 0,
       areaMult: (sm.areaMult || 1) * (1 + (ps.oven || 0) * 0.15),
-      dmgMult: (sm.dmgMult || 1) * (1 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (this._extraDmgBoost || 0)),
-      moveSpeed: 200 * (sm.spdMult || 1) * (1 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06),
+      dmgMult: (sm.dmgMult || 1) * (1 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0)),
+      antiToughMult: 1 + (ps.brochure || 0) * 0.14,
+      moveSpeed: 200 * (sm.spdMult || 1) * (1 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (this.playerSlowFactor || 1),
       magnetR: 98 * (1 + (ps.shoes || 0) * 0.28),
       ccMult: 1 + (ps.badge || 0) * 0.25,
       dmgReduce: Math.min(0.45, (ps.sunglass || 0) * 0.08),
       bulletDmgReduce: Math.min(0.48, (ps.hypocrisy || 0) * 0.1),
       invulnBonus: (ps.sunglass || 0) * 0.05,
-      greedMult: (sm.greedMult || 1) * (1 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16),
-      critChance: 0.14 + (sm.critBonus || 0) + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06,
+      greedMult: (sm.greedMult || 1) * (1 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16) * (spotOn ? 1.5 : 1),
+      critChance: Math.min(0.95, 0.14 + (sm.critBonus || 0) + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0)),
       critMult: 1.65 + (ps.cloak || 0) * 0.24,
-      projSpdMult: 1 + (ps.filter || 0) * 0.18,
-      dashMaxCd: Math.max(1.2, 2.8 * (sm.dashCdMult || 1) * Math.pow(0.88, ps.mask || 0)),
+      projSpdMult: (sm.projSpdMult || 1) * (1 + (ps.filter || 0) * 0.18),
+      dashMaxCd: Math.max(1.15, 2.8 * (sm.dashCdMult || 1) * Math.pow(0.88, ps.mask || 0)),
       xpMult: (sm.xpMult || 1) * (1 + (ps.handbook || 0) * 0.16 + (ps.itabag || 0) * 0.16),
       minionDmgMult: 1 + (ps.handbook || 0) * 0.26,
     };
   }
 
   getCurrentStage() {
+    if (this.szustBranch) return STAGES[4];
     if (this.endlessMode) {
       const idx = (3 + this.endlessCycle) % STAGES.length;
       return STAGES[idx];
@@ -259,8 +292,8 @@ export class SurvivorEngine {
             id: w.id,
             iconKey: w.evoIconKey,
             name: `${w.evoName} +${(owned.overLv || 0) + 1}`,
-            tag: `★ 超武突破 (上限突破)`,
-            desc: `该超武伤害永久 +20%，攻击冷却 -6%，专斩后期霸体群友与无尽双 Boss！`,
+            tag: `★ 超武高伤突破`,
+            desc: `该超武单发伤害永久 +30%（拒绝堆特效卡顿，专注极高爆发击破机制怪与淮晚！）`,
             pairHint: `当前突破：+${owned.overLv || 0} → +${(owned.overLv || 0) + 1}`,
             weight: 3.4,
           });
@@ -418,15 +451,111 @@ export class SurvivorEngine {
     this.emitHud();
   }
 
-  // ==================== 龙小弟 NPC 系统（无强制反水死亡机制，死亡结局才倒戈！） ====================
-  spawnNpcNearPlayer(dist = 360) {
+  // ==================== 龙小弟 NPC + 女 Boss【景三】伪装伏击 + 地图奇遇祭坛 ====================
+  spawnNpcNearPlayer(dist = 360, forceDisguise = null) {
     const ang = Math.random() * Math.PI * 2;
+    const jingsanAlive = this.activeBosses.some((b) => !b.dead && b.id === "boss_jingsan");
+    let isDisguise = false;
+    if (forceDisguise === true) {
+      isDisguise = true;
+    } else if (forceDisguise === false) {
+      isDisguise = false;
+    } else if (!jingsanAlive) {
+      if (this.jingsanAmbushedCount === 0 && (this.npcCountMet >= 1 || this.time >= 32)) {
+        isDisguise = true; // 保证每局第二个龙小弟必触发女 Boss 景三伪装突袭！
+      } else if (this.jingsanAmbushedCount > 0 && Math.random() < 0.36) {
+        isDisguise = true;
+      }
+    }
     this.npcs.push({
       x: this.player.x + Math.cos(ang) * dist,
       y: this.player.y + Math.sin(ang) * dist,
       r: 22,
       bob: Math.random() * 6,
-      life: 48,
+      life: isDisguise ? 64 : 48,
+      isJingsanDisguise: isDisguise,
+    });
+  }
+
+  revealJingsanAmbush(npc) {
+    const def = BOSS_DEFS.find((b) => b.id === "boss_jingsan");
+    if (!def) return;
+    this.jingsanAmbushedCount++;
+    const dx = npc.x - this.player.x;
+    const dy = npc.y - this.player.y;
+    const d = Math.hypot(dx, dy) || 1;
+    // 拉开 125px 露出扯帽破伪装起手，给玩家视觉惊艳感与走位躲开首波突袭弹的空间！
+    const bx = this.player.x + (dx / d) * Math.max(125, d);
+    const by = this.player.y + (dy / d) * Math.max(125, d);
+    const scale = (1 + this.time / 240) * (this.endlessMode ? Math.pow(1.65, this.endlessCycle) : 1) * (this.szustBranch ? 1.55 : 1);
+    const boss = this.spawnBoss(def, scale, bx, by);
+    if (boss) {
+      this.spawnParticles(bx, by - 24, "#ff5c93", 18, 220);
+      this.flashAlpha = 0.2;
+      this.addSpeechBubble(boss, ENEMY_ROAST_LINES.jingsan[0], "rgba(44, 12, 32, 0.94)", "#ff72a8", 3.6);
+      // 识破瞬间立刻朝龙哥挥出一波 5 发迎面扇形突袭弹！
+      const baseA = Math.atan2(this.player.y - by, this.player.x - bx);
+      for (let i = 0; i < 5; i++) {
+        const a = baseA + (i - 2) * 0.19;
+        this.pushEnemyProj({
+          x: bx, y: by - 24,
+          vx: Math.cos(a) * 265, vy: Math.sin(a) * 265,
+          r: 9, dmg: Math.round(boss.dmg * 0.85),
+          kind: "sakura", sprite: "proj_sakura", eliteBullet: true, life: 2.9,
+        });
+      }
+      boss.skillTimer = 1.6;
+    }
+  }
+
+  spawnRelicNearPlayer(dist = 430) {
+    const ang = Math.random() * Math.PI * 2;
+    const kind = this.szustBranch || Math.random() < 0.5 ? "szust_booth" : "cos_spotlight";
+    const def = RELIC_TYPES[kind];
+    this.relics.push({
+      kind,
+      sprite: def.sprite,
+      color: def.color,
+      label: def.label,
+      x: this.player.x + Math.cos(ang) * dist,
+      y: this.player.y + Math.sin(ang) * dist,
+      r: 26,
+      bob: Math.random() * 6,
+      life: 55,
+    });
+  }
+
+  triggerRelicInteraction(relic) {
+    sound.playRelic();
+    if (relic.kind === "cos_spotlight") {
+      this.spotlightBuffTimer = 15.0;
+      this.spawnParticles(relic.x, relic.y - 20, "#ff85d8", 16, 200);
+      this.addFloatText(this.player.x, this.player.y - 62, "📸 补光灯狂潮：攻速+22% 暴击+20%！", "#ff9be4", true);
+      this.cb.onToast?.("📸 触发【漫展修图补光灯塔】！", "15秒内全武器攻速+22%、暴击+20%、昧心钱+50%，但全场怪物加速狂暴！", 4.2);
+      return;
+    }
+
+    // 深科大404野鸡招生亭：高风险高回报抉择事件！
+    this.paused = true;
+    this.clearInput();
+    this.cb.onNpcEvent?.({
+      type: "relic",
+      avatarKey: "relic_szust_booth",
+      title: "🎓 奇遇：『深圳科技大学』404 野鸡招生亭",
+      quote: "“龙哥！只要再 PS 一张『深圳科技大学』特聘教授证，就能让伤害暴涨——不过学信网打假怪也会立刻变厚！”",
+      coins: this.player.coins,
+      options: [
+        {
+          id: "relic_szust_greed",
+          label: "📜 狂印 404 假文凭（全伤 +22% / 敌血 +20%）",
+          desc: "高风险高回报！全武器永久伤害 +22%，同时刷出一支深科大故障分身校友并提高后续怪物血量！",
+        },
+        {
+          id: "relic_szust_safe",
+          label: "🔥 当场销毁假档案（回血 50% + 35 护盾 + 220 钱）",
+          desc: "稳健保命！立刻恢复 50% 最大血量、获得 35 点护盾与 220 昧心钱。",
+        },
+      ],
     });
   }
 
@@ -507,15 +636,29 @@ export class SurvivorEngine {
       triggeredSubModal = this.gainXp(140);
       p.coins += 70;
       this.addFloatText(p.x, p.y - 54, "😏 嘴硬白嫖 +140XP", "#7ce0ff");
+    } else if (optionId === "relic_szust_greed") {
+      this._extraDmgBoost = (this._extraDmgBoost || 0) + 0.22;
+      this._enemyHpCurseMult = (this._enemyHpCurseMult || 1) * 1.2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        this.spawnEnemy("mech_splitter", p.x + Math.cos(a) * 280, p.y + Math.sin(a) * 280, 1.0, false);
+      }
+      this.addFloatText(p.x, p.y - 60, "🎓 假文凭暴涨：全伤+22%！", "#72f0ff", true);
+    } else if (optionId === "relic_szust_safe") {
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.5));
+      p.shield = Math.min(90, (p.shield || 0) + 35);
+      p.coins += 220;
+      this.addFloatText(p.x, p.y - 60, "🛡 销毁假档案：回血+护盾！", "#8ff7c5", true);
     }
     if (!triggeredSubModal) this.paused = false;
     this.emitHud();
     return triggeredSubModal;
   }
 
-  // ==================== 无尽清算轮回决策（无警察，写实无赖结局！） ====================
-  chooseMilestoneDecision(enterEndless) {
-    if (!enterEndless) {
+  // ==================== 命运分岔口：撤离结局 / 深圳科技大学新分支 / 无尽深渊轮回 ====================
+  chooseMilestoneDecision(mode) {
+    const choice = mode === true ? "endless" : mode === false ? "exit" : mode;
+    if (choice === "exit") {
       this.running = false;
       sound.stopBgm();
       sound.playChestOpen(true);
@@ -524,10 +667,37 @@ export class SurvivorEngine {
       return;
     }
 
+    if (choice === "szust") {
+      this.szustBranch = true;
+      this.szustTimer = 0;
+      this.szustBossSpawned = false;
+      this.szustHuaiwanJoined = false;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.55));
+      this.player.invulnTimer = 2.0;
+      this.paused = false;
+      sound.startBgm("boss");
+      this.pickups.push({ x: this.player.x + 48, y: this.player.y, kind: "chest", bob: 0 });
+      this.spawnRelicNearPlayer(320);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const k = i % 2 === 0 ? "mech_splitter" : "mech_reflector";
+        this.spawnEnemy(k, this.player.x + Math.cos(a) * 340, this.player.y + Math.sin(a) * 340, 1.35, i === 0);
+      }
+      this.cb.onToast?.(
+        "🎓 潜逃新分支：【深圳科技大学 · 404虚构校区】！",
+        "龙哥钻进自己编造的野鸡名校装清高——学信网404故障校友、全机制怪与打假巡查官全面围剿！",
+        5.8
+      );
+      this.triggerPlayerShamelessQuote(false);
+      this.emitHud();
+      return;
+    }
+
+    this.szustBranch = false;
     this.endlessMode = true;
     this.endlessCycle++;
     this.endlessDualSpawnedForCycle = false;
-    this.nextLoopAt = this.time + 115;
+    this.nextLoopAt = this.time + 105;
     const availMods = ENDLESS_MODIFIERS.filter((m) => !this.endlessModifiers.includes(m.id));
     const nextMod = availMods.length > 0
       ? availMods[Math.floor(Math.random() * availMods.length)]
@@ -536,14 +706,14 @@ export class SurvivorEngine {
       this.endlessModifiers.push(nextMod.id);
     }
 
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.55));
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.5));
     this.player.invulnTimer = 2.0;
     this.paused = false;
     sound.startBgm("endless");
     this.pickups.push({ x: this.player.x + 48, y: this.player.y, kind: "chest", bob: 0 });
     this.cb.onToast?.(
-      `🔥 无尽弹幕地狱第 ${this.endlessCycle} 轮开启！`,
-      `新增词条【${nextMod.label}】：${nextMod.desc}`,
+      `🔥 无尽宿命深渊第 ${this.endlessCycle} 轮开启！`,
+      `新增词条【${nextMod.label}】：怪物血墙指数暴涨，割草终归面临淮晚镇压！`,
       5.5
     );
     this.triggerPlayerShamelessQuote(true);
@@ -552,12 +722,14 @@ export class SurvivorEngine {
 
   resolveEnding(victory) {
     if (!victory) {
+      const huaiwanPresent = this.activeBosses.some((b) => !b.dead && b.isHuaiwan);
+      if (huaiwanPresent) return ENDINGS.death_huaiwan;
       if (this.endlessMode) return ENDINGS.death_endless;
-      // 只有龙哥战死后，如果本局曾招募/遇见过龙小弟，才触发【龙小弟觉醒倒戈】结局！
       if (this.recruitedEver || this.npcCountMet >= 2) return ENDINGS.death_betrayal;
       if (this.weapons.qqdomain || this.weapons.blockwall) return ENDINGS.death_island;
       return ENDINGS.death_wheel;
     }
+    if (this.szustCompleted && !this.endlessMode) return ENDINGS.win_szust;
     if (this.endlessCycle >= 1) return ENDINGS.win_emperor;
     return ENDINGS.win_shameless;
   }
@@ -577,26 +749,75 @@ export class SurvivorEngine {
     this.addSpeechBubble(this.player, text, "rgba(20, 24, 42, 0.94)", "#ffe066", 3.4);
   }
 
-  spawnParticles(x, y, color, count = 8, speed = 180) {
-    if (this.particles.length > 220) return;
-    for (let i = 0; i < count; i++) {
+  spawnParticles(x, y, color, count = 6, speed = 160) {
+    if (this.particles.length >= 55) return;
+    const n = Math.min(count, 55 - this.particles.length, 10);
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (0.3 + Math.random() * 0.75) * speed;
+      const spd = (0.35 + Math.random() * 0.65) * speed;
       this.particles.push({
         x, y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        size: 2.5 + Math.random() * 3.5,
+        size: 2.2 + Math.random() * 2.2,
         color,
-        life: 0.22 + Math.random() * 0.24,
-        maxLife: 0.46,
+        life: 0.18 + Math.random() * 0.18,
+        maxLife: 0.36,
       });
     }
   }
 
   addFloatText(x, y, text, color = "#fff", big = false) {
-    if (this.floatTexts.length > 48) this.floatTexts.shift();
-    this.floatTexts.push({ x, y, text, color, big, vy: -46, life: 0.72, maxLife: 0.72 });
+    if (!big && this.floatTexts.length >= 18) return;
+    if (this.floatTexts.length >= 24) this.floatTexts.shift();
+    this.floatTexts.push({ x, y, text, color, big, vy: -42, life: 0.62, maxLife: 0.62 });
+  }
+
+  pushEnemyProj(proj) {
+    if (this.enemyProjs.length >= 85) {
+      if (!proj.eliteBullet && !proj.abyssBullet) return;
+      // 高危 Boss/淮晚弹幕优先覆盖最旧普通弹
+      const idx = this.enemyProjs.findIndex((ep) => !ep.eliteBullet && !ep.abyssBullet);
+      if (idx >= 0) this.enemyProjs.splice(idx, 1);
+      else return;
+    }
+    this.enemyProjs.push(proj);
+  }
+
+  // 每帧一次性构建复用空间哈希网格（O(N)），给敌人分离、投射物命中与范围伤害共享！
+  rebuildEnemyGrid() {
+    for (const bucket of this._enemyGrid.values()) bucket.length = 0;
+    const cell = 96;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dead) continue;
+      const k = ((Math.floor(e.x / cell) + 32768) << 16) | ((Math.floor(e.y / cell) + 32768) & 0xffff);
+      let list = this._enemyGrid.get(k);
+      if (!list) {
+        list = [];
+        this._enemyGrid.set(k, list);
+      }
+      list.push(e);
+    }
+  }
+
+  forEachEnemyInRadius(x, y, r, fn) {
+    const cell = 96;
+    const minGx = Math.floor((x - r) / cell);
+    const maxGx = Math.floor((x + r) / cell);
+    const minGy = Math.floor((y - r) / cell);
+    const maxGy = Math.floor((y + r) / cell);
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      const hx = (gx + 32768) << 16;
+      for (let gy = minGy; gy <= maxGy; gy++) {
+        const list = this._enemyGrid.get(hx | ((gy + 32768) & 0xffff));
+        if (!list || list.length === 0) continue;
+        for (let i = 0; i < list.length; i++) {
+          const e = list[i];
+          if (!e.dead) fn(e);
+        }
+      }
+    }
   }
 
   setMood(mood, dur = 1.2) {
@@ -622,23 +843,27 @@ export class SurvivorEngine {
     return false;
   }
 
-  // ==================== 主循环更新 ====================
+  // ==================== 主循环更新（单帧缓存属性 + 共享空间网格） ====================
   update(dt) {
     if (!this.running || this.paused) return;
 
     this.time += dt;
-    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
-    if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.2);
+    if (this.spotlightBuffTimer > 0) this.spotlightBuffTimer = Math.max(0, this.spotlightBuffTimer - dt);
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 30);
+    if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.5);
+    this._st = this.getStats();
 
     this.updateWaveDirector(dt);
     if (!this.running || this.paused) return;
     this.updatePlayer(dt);
     if (!this.running || this.paused) return;
+    this.rebuildEnemyGrid();
     this.updateFollowers(dt);
     updateAllWeapons(this, dt);
     if (!this.running || this.paused) return;
     this.updateEnemies(dt);
     if (!this.running || this.paused) return;
+    this.rebuildEnemyGrid();
     this.updateProjectiles(dt);
     if (!this.running || this.paused) return;
     this.updateSummonsAndBombs(dt);
@@ -685,88 +910,105 @@ export class SurvivorEngine {
       }
     }
 
-    // 175s 债主 + 漫展联合 30 人死亡包围环
-    if (!this.ringEventTriggered && this.time >= 175) {
+    // 185s 网友 + 漫展联合 22 人精英包围环（精简人数、提高单体质量避免卡顿）
+    if (!this.ringEventTriggered && this.time >= 185) {
       this.ringEventTriggered = true;
       sound.playBossWarn();
-      const count = 30;
+      const count = 22;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2;
-        const k = i % 3 === 0 ? "cos_coser" : i % 3 === 1 ? "cos_photog" : "creditor";
-        this.spawnEnemy(k, this.player.x + Math.cos(ang) * 405, this.player.y + Math.sin(ang) * 405, 0.95, i % 6 === 0);
+        const k = i % 4 === 0 ? "mech_splitter" : i % 4 === 1 ? "cos_coser" : i % 4 === 2 ? "cos_photog" : "creditor";
+        this.spawnEnemy(k, this.player.x + Math.cos(ang) * 390, this.player.y + Math.sin(ang) * 390, 1.15, i % 5 === 0);
       }
     }
 
-    // 第 1 轮 3 位定时大 Boss
-    if (!this.endlessMode) {
-      for (const bdef of BOSS_DEFS.slice(0, 3)) {
+    // 深圳科技大学（404虚构校区）专属后期分支导演！
+    if (this.szustBranch) {
+      this.szustTimer += dt;
+      if (!this.szustBossSpawned && this.szustTimer >= 24) {
+        this.szustBossSpawned = true;
+        const dean = BOSS_DEFS.find((b) => b.id === "boss_szust");
+        if (dean) this.spawnBoss(dean, 1.15);
+      }
+      if (!this.szustHuaiwanJoined && this.szustTimer >= 46) {
+        this.szustHuaiwanJoined = true;
+        const qDef = BOSS_DEFS.find((b) => b.id === "boss_qinchuan");
+        if (qDef && !this.activeBosses.some((b) => !b.dead && (b.id === "boss_qinchuan" || b.isHuaiwan))) {
+          const hb = this.spawnBoss(qDef, 1.35);
+          if (hb) this.transformToHuaiwan(hb, true);
+        }
+      }
+    } else if (!this.endlessMode) {
+      // 第 1 轮 4 位定时大 Boss（含 225s 双形态秦川→淮晚 & 280s 漫展反诈总督察！）
+      for (const bdef of BOSS_DEFS.slice(0, 4)) {
         if (this.time >= bdef.spawnTime && !this.spawnedBossIds.has(bdef.id)) {
           this.spawnedBossIds.add(bdef.id);
           this.spawnBoss(bdef, 1);
         }
       }
     } else {
-      // 无尽地狱：每轮末双 Boss + 增援 Sakura/波兰！
+      // 无尽深渊：每轮末双 Boss + 宿命纯黑【淮晚】周期性镇压（割草终归会输！）
       if (this.time >= this.nextLoopAt && this.activeBosses.length === 0 && !this.endlessDualSpawnedForCycle) {
         this.endlessDualSpawnedForCycle = true;
-        const scale = Math.pow(1.68, this.endlessCycle);
-        this.spawnBoss(BOSS_DEFS[3], scale);
-        this.spawnBoss(BOSS_DEFS[4], scale * 1.08);
+        const scale = Math.pow(2.05, this.endlessCycle);
+        const b4 = BOSS_DEFS.find((b) => b.id === "boss4");
+        const b5 = BOSS_DEFS.find((b) => b.id === "boss5");
+        if (b4) this.spawnBoss(b4, scale);
+        if (b5) this.spawnBoss(b5, scale * 1.12);
         this.cb.onToast?.(
           `💀 无尽双 Boss 降临 (第 ${this.endlessCycle} 轮)！`,
-          "【虚伪心魔】与【终极清算天平使】联手弹幕封锁全场！",
+          "【虚伪心魔】与【终极清算天平使】联手降临，怪物血墙进入终极形态！",
           5.5
         );
+      }
+
+      this.huaiwanCurseTimer -= dt;
+      if (this.huaiwanCurseTimer <= 0) {
+        this.huaiwanCurseTimer = Math.max(26, 46 - this.endlessCycle * 5);
+        if (!this.activeBosses.some((b) => !b.dead && b.isHuaiwan)) {
+          const qDef = BOSS_DEFS.find((b) => b.id === "boss_qinchuan");
+          if (qDef) {
+            const scale = Math.pow(2.15, this.endlessCycle) * 1.35;
+            const hb = this.spawnBoss(qDef, scale);
+            if (hb) this.transformToHuaiwan(hb, true);
+          }
+        }
       }
 
       if (this.endlessModifiers.includes("judgement")) {
         this.judgementTimer -= dt;
         if (this.judgementTimer <= 0) {
-          this.judgementTimer = Math.max(2.2, 4.6 - this.endlessCycle * 0.45);
-          for (let i = 0; i < 4; i++) {
+          this.judgementTimer = Math.max(2.6, 4.8 - this.endlessCycle * 0.4);
+          for (let i = 0; i < 3; i++) {
             const a = Math.random() * Math.PI * 2;
-            const d = i === 0 ? 18 : 90 + Math.random() * 145;
+            const d = i === 0 ? 18 : 95 + Math.random() * 140;
             this.bossBeams.push({
               x: this.player.x + Math.cos(a) * d,
               y: this.player.y + Math.sin(a) * d,
-              r: 58,
+              r: 52,
               warn: 0.9,
-              active: 0.35,
+              active: 0.3,
               hit: false,
             });
           }
         }
       }
-
-      if (this.endlessModifiers.includes("swarm")) {
-        this.endlessSwarmTimer -= dt;
-        if (this.endlessSwarmTimer <= 0) {
-          this.endlessSwarmTimer = 38;
-          sound.playBossWarn();
-          for (let i = 0; i < 36; i++) {
-            const a = (i / 36) * Math.PI * 2;
-            const k = i % 4 === 0 ? "cos_vendor" : i % 4 === 1 ? "cos_coser" : i % 4 === 2 ? "bestie" : "creditor";
-            this.spawnEnemy(k, this.player.x + Math.cos(a) * 415, this.player.y + Math.sin(a) * 415, 1.05, i % 7 === 0);
-          }
-          this.cb.onToast?.("⚠️ 怨念弹幕死亡合围！", "36 名漫展与债主追兵四面收紧，准备突围！", 4.0);
-        }
-      }
     }
 
-    // 大幅强化的后期怪物密度 + 精英概率
+    // 吸血鬼幸存者式高性能刷怪：大幅下调同屏怪数上限，靠高血量 + 4大机制怪制造强压迫感！
     this.spawnTimer -= dt;
-    const baseCap = this.time < 55 ? 52 : this.time < 135 ? 98 : 148;
-    const cap = this.endlessMode ? Math.min(210, 155 + this.endlessCycle * 18) : baseCap;
+    const baseCap = this.time < 55 ? 36 : this.time < 135 ? 58 : 74;
+    const cap = this.endlessMode ? Math.min(92, 74 + this.endlessCycle * 6) : this.szustBranch ? 78 : baseCap;
     const interval = this.endlessMode
-      ? Math.max(0.12, 0.2 - this.endlessCycle * 0.02)
-      : this.time < 45 ? 0.56 : this.time < 120 ? 0.34 : 0.21;
+      ? Math.max(0.24, 0.34 - this.endlessCycle * 0.02)
+      : this.time < 45 ? 0.65 : this.time < 130 ? 0.46 : 0.34;
 
     if (this.spawnTimer <= 0 && this.enemies.length < cap) {
       this.spawnTimer = interval;
-      const batch = this.endlessMode ? 6 : this.time < 55 ? 2 : this.time < 150 ? 4 : 5;
+      const batch = this.endlessMode ? 4 : this.time < 55 ? 2 : 3;
       const eliteChance = this.endlessMode
-        ? Math.min(0.4, 0.2 + this.endlessCycle * 0.05 + (this.endlessModifiers.includes("armor") ? 0.08 : 0))
-        : this.time > 140 ? 0.16 : this.time > 50 ? 0.06 : 0;
+        ? Math.min(0.45, 0.24 + this.endlessCycle * 0.06 + (this.endlessModifiers.includes("armor") ? 0.1 : 0))
+        : this.szustBranch ? 0.24 : this.time > 140 ? 0.16 : this.time > 50 ? 0.07 : 0;
 
       for (let i = 0; i < batch; i++) {
         const kind = this.pickEnemyKindForTime(this.time);
@@ -775,93 +1017,116 @@ export class SurvivorEngine {
     }
 
     this.propSpawnTimer -= dt;
-    if (this.propSpawnTimer <= 0 && this.props.length < 5) {
-      this.propSpawnTimer = 10.5;
+    if (this.propSpawnTimer <= 0 && this.props.length < 4) {
+      this.propSpawnTimer = 11.5;
       this.spawnPropNearPlayer(420 + Math.random() * 240);
-      if (this.obstacles.length < 14) this.spawnObstacleNearPlayer(540 + Math.random() * 240);
+      if (this.obstacles.length < 12) this.spawnObstacleNearPlayer(540 + Math.random() * 240);
     }
 
     this.npcSpawnTimer -= dt;
     if (this.npcSpawnTimer <= 0 && this.npcs.length < 1) {
-      this.npcSpawnTimer = 34;
-      this.spawnNpcNearPlayer(380 + Math.random() * 140);
-      this.cb.onToast?.("🧢 地图出现「龙小弟」NPC！", "顺着青色雷达箭头过去，可招募随行或扩充 10 格装备槽位！", 3.8);
+      this.npcSpawnTimer = 32;
+      this.spawnNpcNearPlayer(370 + Math.random() * 130);
+      this.cb.onToast?.("🧢 地图出现「龙小弟」身影！", "顺着青色雷达过去互动——小心里面可能藏着伪装的女 Boss【景三】！", 3.8);
+    }
+
+    this.relicSpawnTimer -= dt;
+    if (this.relicSpawnTimer <= 0 && this.relics.length < 1) {
+      this.relicSpawnTimer = 46;
+      this.spawnRelicNearPlayer(420 + Math.random() * 140);
     }
   }
 
   pickEnemyKindForTime(t) {
     const r = Math.random();
+    if (this.szustBranch) {
+      if (r < 0.32) return "mech_splitter";
+      if (r < 0.52) return "mech_reflector";
+      if (r < 0.70) return "mech_vampire";
+      if (r < 0.86) return "mech_warden";
+      return "cos_coser";
+    }
     if (t < 55) return r < 0.42 ? "colleague_m" : r < 0.78 ? "colleague_f" : "classmate";
     if (t < 115) {
-      if (r < 0.22) return "cos_photog";
-      if (r < 0.46) return "colleague_f";
-      if (r < 0.72) return "classmate";
+      if (r < 0.16) return "mech_reflector";
+      if (r < 0.34) return "cos_photog";
+      if (r < 0.58) return "colleague_f";
+      if (r < 0.80) return "classmate";
       return "creditor";
     }
     if (t < 195 && !this.endlessMode) {
-      // 中期引入大量漫展弹幕怪 + 远程前挚友！
-      if (r < 0.19) return "cos_photog";
-      if (r < 0.37) return "cos_coser";
-      if (r < 0.51) return "cos_vendor";
-      if (r < 0.68) return "exfriend";
-      if (r < 0.85) return "creditor";
+      if (r < 0.14) return "mech_reflector";
+      if (r < 0.27) return "mech_vampire";
+      if (r < 0.39) return "mech_warden";
+      if (r < 0.50) return "mech_splitter";
+      if (r < 0.64) return "cos_photog";
+      if (r < 0.78) return "cos_coser";
+      if (r < 0.89) return "exfriend";
       return "bestie";
     }
-    // 后期 & 无尽地狱：高密度漫展弹幕团 + 冲锋闺蜜 + 重盾卫！
-    if (r < 0.17) return "cos_photog";
-    if (r < 0.34) return "cos_coser";
-    if (r < 0.49) return "cos_vendor";
-    if (r < 0.65) return "bestie";
-    if (r < 0.80) return "guard";
-    if (r < 0.90) return "exfriend";
-    return "creditor";
+    // 后期 & 无尽地狱：高血机制怪为主导，压迫感拉满且绝不卡顿！
+    if (r < 0.17) return "mech_reflector";
+    if (r < 0.34) return "mech_vampire";
+    if (r < 0.51) return "mech_splitter";
+    if (r < 0.68) return "mech_warden";
+    if (r < 0.79) return "cos_coser";
+    if (r < 0.89) return "guard";
+    return "bestie";
   }
 
-  spawnEnemy(kind, forcedX = null, forcedY = null, hpScale = 1, isElite = false) {
+  spawnEnemy(kind, forcedX = null, forcedY = null, hpScale = 1, isElite = false, isClone = false) {
     const spec = ENEMY_TYPES[kind] || ENEMY_TYPES.colleague_m;
     const ang = Math.random() * Math.PI * 2;
-    const dist = Math.max(this.viewW, this.viewH) * 0.56 + 70 + Math.random() * 90;
+    const dist = Math.max(this.viewW, this.viewH) * 0.55 + 65 + Math.random() * 80;
     const x = forcedX ?? this.player.x + Math.cos(ang) * dist;
     const y = forcedY ?? this.player.y + Math.sin(ang) * dist;
 
-    // 显著强化的后期怪物指数成长曲线（告别后期站桩无聊！）
-    const lateSurge = this.time > 140 ? Math.pow((this.time - 140) / 130, 1.6) : 0;
-    const endlessHpMult = this.endlessMode ? Math.pow(1.75, this.endlessCycle) : 1;
-    const endlessDmgMult = this.endlessMode ? Math.pow(1.28, this.endlessCycle) : 1;
+    // 后期超指数血量墙曲线：小怪与机制怪血量越往后越厚，终归把玩家压垮！
+    const lateSurge = this.time > 120 ? Math.pow((this.time - 120) / 85, 2.05) * 1.45 : 0;
+    const szustMult = this.szustBranch ? 1.85 : 1;
+    const endlessHpMult = this.endlessMode ? Math.pow(2.15, this.endlessCycle) * (1 + Math.max(0, this.time - BASE_STAGE_DURATION) / 140) : 1;
+    const endlessDmgMult = this.endlessMode ? Math.pow(1.36, this.endlessCycle) : 1;
     const namedElite = !!spec.namedElite;
-    const eliteFlag = isElite || namedElite;
-    const eliteHpMult = namedElite ? 1.85 : isElite ? 4.8 : 1;
-    const timeMult = (1 + this.time / 95 + lateSurge) * endlessHpMult * hpScale * eliteHpMult;
+    const eliteFlag = !isClone && (isElite || namedElite);
+    const eliteHpMult = namedElite ? 2.1 : eliteFlag ? 4.4 : 1;
+    const timeMult = (1 + this.time / 75 + lateSurge) * endlessHpMult * szustMult * (this._enemyHpCurseMult || 1) * hpScale * eliteHpMult;
 
-    const hasteBonus = this.endlessModifiers.includes("haste") ? 1.25 : 1;
-    const speedScale = (1 + Math.min(0.76, this.time / 520 + this.endlessCycle * 0.16)) * hasteBonus;
+    const hasteBonus = (this.endlessModifiers.includes("haste") ? 1.25 : 1) * (this.spotlightBuffTimer > 0 ? 1.15 : 1);
+    const speedScale = (1 + Math.min(0.82, this.time / 480 + this.endlessCycle * 0.16)) * hasteBonus;
 
     const enemy = {
       kind,
       sprite: spec.sprite,
-      label: spec.namedElite ? spec.label : isElite ? `红眼·${spec.label}` : spec.label,
+      label: spec.namedElite ? spec.label : isClone ? `404残影分身` : eliteFlag ? `红眼·${spec.label}` : spec.label,
       shortTag: spec.shortTag || "",
       tagColor: spec.tagColor || "#ff8c66",
       roastKey: spec.roastKey || "",
       roastCd: 1.5 + Math.random() * 3.5,
+      mechanic: isClone ? "" : (spec.mechanic || ""),
+      isClone,
+      reflectActive: false,
+      reflectTimer: 2.2 + Math.random() * 2.5,
+      reflectShootCd: 0,
+      vampireHealCd: 1.1,
+      wardenCd: 3.4 + Math.random() * 2.4,
       x,
       y,
       vx: 0,
       vy: 0,
       kbx: 0,
       kby: 0,
-      r: Math.round(spec.r * (!namedElite && isElite ? 1.28 : 1)),
-      drawH: Math.round(spec.drawH * (!namedElite && isElite ? 1.32 : 1)),
-      hp: Math.round(spec.hp * timeMult),
-      maxHp: Math.round(spec.hp * timeMult),
-      dmg: Math.round(spec.dmg * (1 + this.time / 320) * endlessDmgMult * (!namedElite && isElite ? 1.45 : 1)),
-      speed: spec.speed * speedScale * (!namedElite && isElite ? 1.15 : 1),
-      xp: Math.round(spec.xp * (!namedElite && isElite ? 4.5 : 1)),
-      ranged: !!spec.ranged || (isElite && Math.random() < 0.4),
+      r: Math.round(spec.r * (isClone ? 0.78 : !namedElite && eliteFlag ? 1.22 : 1)),
+      drawH: Math.round(spec.drawH * (isClone ? 0.74 : !namedElite && eliteFlag ? 1.24 : 1)),
+      hp: Math.round(spec.hp * timeMult * (isClone ? 0.34 : 1)),
+      maxHp: Math.round(spec.hp * timeMult * (isClone ? 0.34 : 1)),
+      dmg: Math.round(spec.dmg * (1 + this.time / 270) * endlessDmgMult * (!namedElite && eliteFlag ? 1.4 : 1)),
+      speed: spec.speed * speedScale * (isClone ? 1.28 : !namedElite && eliteFlag ? 1.14 : 1),
+      xp: Math.round(spec.xp * (isClone ? 0.45 : !namedElite && eliteFlag ? 4.2 : 1)),
+      ranged: !isClone && (!!spec.ranged || (eliteFlag && !spec.mechanic && Math.random() < 0.32)),
       bulletPattern: spec.bulletPattern || "fan3",
       projSprite: spec.projSprite || "proj_alert",
       spiralPhase: Math.random() * 6,
-      charger: !!spec.charger || isElite,
+      charger: !!spec.charger || (!spec.mechanic && eliteFlag),
       shieldFront: !!spec.shieldFront,
       isElite: eliteFlag,
       namedElite,
@@ -870,7 +1135,7 @@ export class SurvivorEngine {
       chargeRun: 0,
       chargeDirX: 0,
       chargeDirY: 0,
-      shootCd: 1.4 + Math.random() * 1.4,
+      shootCd: 1.6 + Math.random() * 1.4,
       facing: -1,
       hitFlash: 0,
       slowTimer: 0,
@@ -882,23 +1147,37 @@ export class SurvivorEngine {
     return enemy;
   }
 
-  spawnBoss(bdef, cycleScale = 1) {
+  spawnBoss(bdef, cycleScale = 1, forcedX = null, forcedY = null) {
     const ang = Math.random() * Math.PI * 2;
-    const dist = Math.min(this.viewW, this.viewH) * 0.46 + 130;
-    const hp = Math.round(bdef.hp * cycleScale);
-    const dmg = Math.round(bdef.dmg * (1 + this.endlessCycle * 0.25));
+    const dist = Math.min(this.viewW, this.viewH) * 0.44 + 120;
+    const hp = Math.round(bdef.hp * cycleScale * (this._enemyHpCurseMult || 1));
+    const dmg = Math.round(bdef.dmg * (1 + this.endlessCycle * 0.28));
     const boss = {
       kind: bdef.id,
       id: bdef.id,
       name: this.endlessMode ? `[无尽Lv.${this.endlessCycle}] ${bdef.name}` : bdef.name,
+      p2Name: bdef.p2Name ? (this.endlessMode ? `[无尽Lv.${this.endlessCycle}] ${bdef.p2Name}` : bdef.p2Name) : "",
+      p2Quote: bdef.p2Quote || "",
       subtitle: bdef.subtitle,
+      roastKey: bdef.roastKey || "",
+      roastCd: 1.2,
       p1Sprite: bdef.p1Sprite,
       p2Sprite: bdef.p2Sprite,
       isMilestoneFinal: !!bdef.isMilestoneFinal && !this.endlessMode,
+      isSzustBoss: !!bdef.isSzustBoss,
+      isAmbushBoss: !!bdef.isAmbushBoss,
+      isTwoFormHuaiwan: !!bdef.isTwoFormHuaiwan,
+      isHuaiwan: false,
       isBoss: true,
       phase: 1,
-      x: this.player.x + Math.cos(ang) * dist,
-      y: this.player.y + Math.sin(ang) * dist,
+      phase1Elapsed: 0,
+      huaiwanSlamCd: 3.4,
+      huaiwanSlamPrep: 0,
+      huaiwanSlamRun: 0,
+      slamDirX: 0,
+      slamDirY: 0,
+      x: forcedX ?? this.player.x + Math.cos(ang) * dist,
+      y: forcedY ?? this.player.y + Math.sin(ang) * dist,
       vx: 0,
       vy: 0,
       kbx: 0,
@@ -914,16 +1193,51 @@ export class SurvivorEngine {
       hitFlash: 0,
       slowTimer: 0,
       stunTimer: 0,
-      skillTimer: 2.0,
-      summonTimer: 7.0,
+      skillTimer: bdef.isTwoFormHuaiwan ? 3.2 : 2.0,
+      summonTimer: 7.5,
       dead: false,
     };
     this.enemies.push(boss);
     this.activeBosses.push(boss);
     sound.playBossWarn();
     if (!this.endlessMode && bdef.isMilestoneFinal) sound.startBgm("boss");
-    this.shake = 12;
+    this.shake = 9;
     this.cb.onToast?.(`⚠️ ${boss.name} 降临！`, bdef.quote, 5.2);
+    if (bdef.isTwoFormHuaiwan) {
+      this.addSpeechBubble(boss, "秦川：龙哥，我不会伤害你的……", "rgba(18, 30, 46, 0.94)", "#9be8ff", 4.2);
+    }
+    return boss;
+  }
+
+  transformToHuaiwan(b, instantSpawn = false) {
+    if (b.isHuaiwan) return;
+    b.phase = 2;
+    b.isHuaiwan = true;
+    b.name = b.p2Name || "淮晚 · 纯黑深渊镇压者";
+    b.roastKey = "huaiwan";
+    b.roastCd = 0.8;
+    b.maxHp = Math.round(b.maxHp * (instantSpawn ? 1.55 : 1.48));
+    b.hp = Math.round(b.maxHp * (instantSpawn ? 1.0 : 0.92));
+    b.speed = Math.round(Math.max(158, b.speed * 1.65));
+    b.dmg = Math.round(b.dmg * 1.75);
+    b.r = 42;
+    b.drawH = 144;
+    b.slowTimer = 0;
+    b.stunTimer = 0;
+    b.huaiwanSlamCd = 1.6;
+    b.skillTimer = 1.4;
+    this.shake = 14;
+    this.flashAlpha = 0.28;
+    sound.playHuaiwanTransform();
+    sound.startBgm("endless");
+    this.spawnParticles(b.x, b.y - 36, "#180818", 14, 260);
+    this.spawnParticles(b.x, b.y - 36, "#ff2a48", 12, 240);
+    this.cb.onToast?.(
+      "🌑 形态彻底黑化！！纯黑 Boss【淮晚】降临！！",
+      b.p2Quote || "“骗你的。现在，我要把你彻底按在地上打！”",
+      5.5
+    );
+    this.addSpeechBubble(b, "淮晚：骗你的。现在，我要把你按在地上打！", "rgba(10, 6, 14, 0.96)", "#ff2a48", 4.2);
   }
 
   spawnPropNearPlayer(dist) {
@@ -1022,9 +1336,26 @@ export class SurvivorEngine {
       npc.life -= dt;
       npc.bob += dt * 4;
       if (npc.life <= 0) { this.npcs.splice(i, 1); continue; }
-      if (distSq(p.x, p.y, npc.x, npc.y) < 54 * 54) {
+      const triggerR = npc.isJingsanDisguise ? 82 : 54;
+      if (distSq(p.x, p.y, npc.x, npc.y) < triggerR * triggerR) {
         this.npcs.splice(i, 1);
-        this.triggerNpcInteraction();
+        if (npc.isJingsanDisguise) {
+          this.revealJingsanAmbush(npc);
+        } else {
+          this.triggerNpcInteraction();
+        }
+        return;
+      }
+    }
+
+    for (let i = this.relics.length - 1; i >= 0; i--) {
+      const rel = this.relics[i];
+      rel.life -= dt;
+      rel.bob += dt * 3.5;
+      if (rel.life <= 0) { this.relics.splice(i, 1); continue; }
+      if (distSq(p.x, p.y, rel.x, rel.y) < 56 * 56) {
+        this.relics.splice(i, 1);
+        this.triggerRelicInteraction(rel);
         return;
       }
     }
@@ -1117,12 +1448,13 @@ export class SurvivorEngine {
     }
   }
 
-  // ==================== 战斗命中与掉落 ====================
+  // ==================== 战斗命中与掉落（空间网格加速 + 机制怪结算） ====================
   spawnSlash(x, y, a0, a1, r, dmg, weaponId, evolved) {
-    this.slashes.push({ x, y, a0, a1, r, evolved, life: 0.2, maxLife: 0.2 });
+    if (this.slashes.length < 10) {
+      this.slashes.push({ x, y, a0, a1, r, evolved, life: 0.16, maxLife: 0.16 });
+    }
     let hitAny = 0;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
+    this.forEachEnemyInRadius(x, y, r + 48, (e) => {
       if (distSq(x, y, e.x, e.y - 18) <= (r + e.r) * (r + e.r)) {
         if (!evolved) {
           const ang = Math.atan2(e.y - 18 - y, e.x - x);
@@ -1130,34 +1462,33 @@ export class SurvivorEngine {
           let diff = ang - mid;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          if (Math.abs(diff) > (a1 - a0) / 2 + 0.35) continue;
+          if (Math.abs(diff) > (a1 - a0) / 2 + 0.35) return;
         }
-        this.hitEnemy(e, dmg, weaponId, evolved ? 220 : 180);
+        this.hitEnemy(e, dmg, weaponId, evolved ? 185 : 155);
         hitAny++;
       }
-    }
+    });
     this.hitPropsInCircle(x, y, r, dmg);
     if (evolved && hitAny > 0) {
-      const heal = Math.min(5, Math.ceil(hitAny * 0.65));
+      const heal = Math.min(4, Math.ceil(hitAny * 0.55));
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
     }
   }
 
-  damageInCircle(x, y, r, dmg, weaponId, kb = 100, perEnemyCd = 0) {
-    const r2 = r * r;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
+  damageInCircle(x, y, r, dmg, weaponId, kb = 100, perEnemyCd = 0, onHitFn = null) {
+    this.forEachEnemyInRadius(x, y, r + 48, (e) => {
       const rad = r + e.r;
       if (distSq(x, y, e.x, e.y - 14) <= rad * rad) {
         if (perEnemyCd > 0) {
           const key = `_cd_${weaponId}`;
-          if ((e[key] || 0) > this.time) continue;
+          if ((e[key] || 0) > this.time) return;
           e[key] = this.time + perEnemyCd;
         }
         this.hitEnemy(e, dmg, weaponId, kb);
+        if (onHitFn && !e.dead) onHitFn(e);
       }
-    }
-    this.hitPropsInCircle(x, y, Math.sqrt(r2), dmg);
+    });
+    this.hitPropsInCircle(x, y, r, dmg);
   }
 
   hitPropsInCircle(x, y, r, dmg) {
@@ -1186,11 +1517,41 @@ export class SurvivorEngine {
     this.pickups.push({ x: pr.x, y: pr.y, kind, bob: Math.random() * 6 });
   }
 
-  hitEnemy(e, dmg, weaponId, kb = 120, forceCrit = false) {
+  hitEnemy(e, dmg, weaponId, kb = 120, forceCrit = false, ignoreReflect = false) {
     if (e.dead) return;
-    const st = this.getStats();
+    const st = this._st || this.getStats();
     const crit = forceCrit || Math.random() < st.critChance;
     let finalDmg = crit ? Math.round(dmg * st.critMult) : dmg;
+
+    if (e.isBoss || e.isElite || e.mechanic) {
+      finalDmg = Math.round(finalDmg * (st.antiToughMult || 1));
+    }
+
+    // 机制怪：录屏反伤取证员开启反伤盾时减伤并反弹棱镜弹幕！
+    if (e.mechanic === "reflector" && e.reflectActive && !ignoreReflect) {
+      finalDmg = Math.max(1, Math.round(finalDmg * 0.45));
+      if ((e.reflectShootCd || 0) <= 0) {
+        e.reflectShootCd = 0.48;
+        const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+        this.pushEnemyProj({
+          x: e.x, y: e.y - 22,
+          vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280,
+          r: 8.5, dmg: Math.round(e.dmg * 0.85),
+          kind: "mirror", sprite: "proj_mirror", life: 2.5,
+        });
+      }
+    }
+
+    // 机制怪：禁闭官结界内的怪物获得 28% 铁证减伤
+    if (this.wardenZones.length > 0 && !e.isBoss) {
+      for (let i = 0; i < this.wardenZones.length; i++) {
+        const wz = this.wardenZones[i];
+        if (distSq(e.x, e.y, wz.x, wz.y) <= wz.r * wz.r) {
+          finalDmg = Math.max(1, Math.round(finalDmg * 0.72));
+          break;
+        }
+      }
+    }
 
     if (e.shieldFront && !forceCrit) {
       const fromDir = Math.sign(this.player.x - e.x) || 1;
@@ -1198,19 +1559,19 @@ export class SurvivorEngine {
     }
 
     e.hp -= finalDmg;
-    e.hitFlash = 0.11;
+    e.hitFlash = 0.09;
     this.damageByWeapon[weaponId] = (this.damageByWeapon[weaponId] || 0) + finalDmg;
     sound.playHit();
 
     if (!e.isBoss && kb > 0) {
-      const kbFactor = e.namedElite ? 0.12 : e.isElite ? (this.endlessModifiers.includes("armor") ? 0.12 : 0.22) : 1;
+      const kbFactor = e.namedElite ? 0.1 : e.mechanic ? 0.28 : e.isElite ? (this.endlessModifiers.includes("armor") ? 0.12 : 0.22) : 1;
       const ang = Math.atan2(e.y - this.player.y, e.x - this.player.x);
       e.kbx = Math.cos(ang) * kb * kbFactor;
       e.kby = Math.sin(ang) * kb * kbFactor;
     }
 
-    if (crit || e.isBoss || e.isElite || Math.random() < 0.28) {
-      this.addFloatText(e.x, e.y - e.drawH * 0.7, crit ? `${finalDmg}!` : `${finalDmg}`, crit ? "#ffe066" : "#fff2dc", crit);
+    if (crit || e.isBoss || e.namedElite || (this.floatTexts.length < 14 && Math.random() < 0.2)) {
+      this.addFloatText(e.x, e.y - e.drawH * 0.7, crit ? `${finalDmg}!` : `${finalDmg}`, crit ? "#ffe066" : "#fff2dc", crit && (e.isBoss || finalDmg >= 120));
     }
 
     if (e.hp <= 0) this.killEnemy(e);
@@ -1220,132 +1581,178 @@ export class SurvivorEngine {
     if (e.dead) return;
     e.dead = true;
     this.player.kills++;
-    this.spawnParticles(e.x, e.y - 18, e.isBoss ? "#ffe066" : e.namedElite ? e.tagColor : e.isElite ? "#ff9848" : "#ff4d61", e.isBoss ? 34 : e.isElite ? 14 : 7, e.isBoss ? 300 : 170);
+    this.spawnParticles(e.x, e.y - 18, e.isHuaiwan ? "#ff2a48" : e.isBoss ? "#ffe066" : e.namedElite ? e.tagColor : e.mechanic ? "#72f0ff" : "#ff4d61", e.isBoss ? 12 : 4, e.isBoss ? 240 : 140);
+
+    // 机制怪：深科大404故障校友死后分裂成 2 只高速故障分身！
+    if (e.mechanic === "splitter" && !e.isClone && this.enemies.length < 98) {
+      for (let i = 0; i < 2; i++) {
+        const a = Math.random() * Math.PI * 2;
+        this.spawnEnemy("mech_splitter", e.x + Math.cos(a) * 26, e.y + Math.sin(a) * 26, 1.0, false, true);
+      }
+    }
 
     if (e.isBoss) {
       this.activeBosses = this.activeBosses.filter((b) => b !== e && !b.dead);
-      this.shake = 14;
-      if ((e.isMilestoneFinal && !this.endlessMode) || (this.endlessMode && this.endlessDualSpawnedForCycle && this.activeBosses.length === 0)) {
+      this.shake = 10;
+      if (e.isSzustBoss) {
+        this.szustBranch = false;
+        this.szustCompleted = true;
+        this.paused = true;
+        this.clearInput();
+        this.flashAlpha = 0.28;
+        sound.playChestOpen(true);
+        this.cb.onMilestoneChoice?.(this.getRunSummary(true), this.endlessCycle, "szust_clear");
+      } else if ((e.isMilestoneFinal && !this.endlessMode) || (this.endlessMode && this.endlessDualSpawnedForCycle && this.activeBosses.length === 0)) {
         this.endlessDualSpawnedForCycle = false;
         this.paused = true;
         this.clearInput();
-        this.flashAlpha = 0.6;
+        this.flashAlpha = 0.28;
         sound.playChestOpen(true);
-        this.cb.onMilestoneChoice?.(this.getRunSummary(true), this.endlessCycle);
+        this.cb.onMilestoneChoice?.(this.getRunSummary(true), this.endlessCycle, this.endlessMode ? "endless_clear" : "stage3_clear");
       } else {
         this.pickups.push({ x: e.x, y: e.y, kind: "chest", bob: 0 });
-        this.cb.onToast?.(`🏆 击败 ${e.name}！`, "掉落了【黄金清算宝箱】！快去捡起进化超武！", 4.2);
+        this.cb.onToast?.(`🏆 击败 ${e.name}！`, "掉落【黄金清算宝箱】！快去捡起进化超武！", 4.2);
         this.triggerPlayerShamelessQuote();
       }
     } else {
-      const tier = e.xp >= 32 ? 2 : e.xp >= 18 ? 1 : 0;
+      const tier = e.xp >= 38 ? 2 : e.xp >= 20 ? 1 : 0;
       this.gems.push({ x: e.x, y: e.y, xp: e.xp, tier, magnetized: false });
       if (e.namedElite) {
         this.pickups.push({ x: e.x, y: e.y, kind: Math.random() < 0.55 ? "chest" : "coffee", bob: 0 });
-        this.cb.onToast?.(`💥 击退了 ${e.label}！`, "掉落高阶战利品！但另一波群友弹幕正在赶来！", 3.6);
-      } else if (e.isElite && Math.random() < 0.35) {
+        this.cb.onToast?.(`💥 击退了 ${e.label}！`, "掉落高阶战利品！但另一波群友正在赶来！", 3.6);
+      } else if ((e.isElite || e.mechanic) && Math.random() < 0.28) {
         this.pickups.push({ x: e.x + 16, y: e.y, kind: Math.random() < 0.45 ? "coffee" : "bag", bob: 0 });
       }
-      if (this.gems.length > 280) {
+      // 吸血鬼幸存者经典优化：超过 90 枚经验钞票时自动把最旧未吸取的合并为高价值红钞票，杜绝后期满地掉帧！
+      if (this.gems.length > 90) {
         const oldest = this.gems.shift();
-        this.gems[0].xp += oldest.xp;
+        const mergeTarget = this.gems[0];
+        if (mergeTarget) {
+          mergeTarget.xp += oldest.xp;
+          mergeTarget.tier = 2;
+        }
       }
     }
   }
 
-  findNearestEnemies(x, y, limit = 1, preferRangedOrElite = false) {
-    return this.enemies
-      .filter((e) => !e.dead && distSq(x, y, e.x, e.y) < 660 * 660)
-      .sort((a, b) => {
-        if (preferRangedOrElite) {
-          const pa = (a.namedElite ? 3 : a.ranged ? 2 : a.isElite ? 1 : 0);
-          const pb = (b.namedElite ? 3 : b.ranged ? 2 : b.isElite ? 1 : 0);
-          if (pa !== pb) return pb - pa;
-        }
-        return distSq(x, y, a.x, a.y) - distSq(x, y, b.x, b.y);
-      })
-      .slice(0, limit);
+  findVisibleEnemies(x, y, halfW, halfH) {
+    const out = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.dead && Math.abs(e.x - x) < halfW && Math.abs(e.y - y) < halfH) out.push(e);
+    }
+    return out;
   }
 
-  // ==================== 敌人 + Sakura/波兰 & 漫展弹幕 AI ====================
+  findHighPriorityEnemies(x, y, range, limit) {
+    const r2 = range * range;
+    const cands = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.dead && distSq(x, y, e.x, e.y) < r2) cands.push(e);
+    }
+    cands.sort((a, b) => {
+      const pa = a.isBoss ? 1e9 : a.namedElite ? 5e8 : a.mechanic ? 1e8 + a.hp : a.isElite ? 1e7 + a.hp : a.hp;
+      const pb = b.isBoss ? 1e9 : b.namedElite ? 5e8 : b.mechanic ? 1e8 + b.hp : b.isElite ? 1e7 + b.hp : b.hp;
+      return pb - pa;
+    });
+    return cands.slice(0, limit);
+  }
+
+  findNearestEnemies(x, y, limit = 1, preferRangedOrElite = false) {
+    const cands = [];
+    const maxR2 = 640 * 640;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dead) continue;
+      const d2 = distSq(x, y, e.x, e.y);
+      if (d2 < maxR2) cands.push(e);
+    }
+    cands.sort((a, b) => {
+      if (preferRangedOrElite) {
+        const pa = a.isBoss ? 4 : a.namedElite ? 3 : a.mechanic ? 2.5 : a.ranged ? 2 : a.isElite ? 1 : 0;
+        const pb = b.isBoss ? 4 : b.namedElite ? 3 : b.mechanic ? 2.5 : b.ranged ? 2 : b.isElite ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+      }
+      return distSq(x, y, a.x, a.y) - distSq(x, y, b.x, b.y);
+    });
+    return cands.slice(0, limit);
+  }
+
+  // ==================== 敌人 + Sakura/波兰 & 漫展弹幕 AI（精简弹数提升弹速与伤害！） ====================
   fireEnemyBulletPattern(e, dx, dy, d) {
     const barrage = this.endlessModifiers.includes("barrage") || this.time > 210;
     const baseA = Math.atan2(dy, dx);
     const pat = e.bulletPattern || "fan3";
     const spr = e.projSprite || "proj_alert";
-    const spdBoost = barrage ? 1.22 : 1;
+    const spdBoost = barrage ? 1.2 : 1;
+    const dmgBoost = barrage ? 1.25 : 1;
 
     if (pat === "sakura_burst") {
-      // Sakura：5~7发樱红高速正义嘴炮扇形连射（精英高能弹不可被常规技能一键消弹！）
-      const n = barrage ? 7 : 5;
+      const n = barrage ? 5 : 4;
       for (let i = 0; i < n; i++) {
-        const a = baseA + (i - (n - 1) / 2) * 0.17;
-        const spd = 275 * spdBoost;
-        this.enemyProjs.push({ x: e.x, y: e.y - 28, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 9.5, dmg: e.dmg, kind: "sakura", sprite: "proj_sakura", eliteBullet: true, life: 3.1 });
+        const a = baseA + (i - (n - 1) / 2) * 0.18;
+        const spd = 285 * spdBoost;
+        this.pushEnemyProj({ x: e.x, y: e.y - 28, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 9, dmg: Math.round(e.dmg * dmgBoost), kind: "sakura", sprite: "proj_sakura", eliteBullet: true, life: 2.8 });
       }
     } else if (pat === "poland_ring") {
-      // 波兰：8~12发红白密集压迫环形弹幕（精英高能弹！）
-      const n = barrage ? 12 : 8;
+      const n = barrage ? 8 : 6;
       for (let i = 0; i < n; i++) {
         const a = baseA + (i / n) * Math.PI * 2;
-        const spd = 240 * spdBoost;
-        this.enemyProjs.push({ x: e.x, y: e.y - 28, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 9.5, dmg: e.dmg, kind: "alert", sprite: "proj_alert", eliteBullet: true, life: 3.2 });
+        const spd = 250 * spdBoost;
+        this.pushEnemyProj({ x: e.x, y: e.y - 28, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 9, dmg: Math.round(e.dmg * dmgBoost), kind: "alert", sprite: "proj_alert", eliteBullet: true, life: 2.9 });
       }
     } else if (pat === "flash_fan") {
-      // 漫展摄影师：3~5向白金闪光曝光扇形弹！
-      const n = barrage ? 5 : 3;
+      const n = 3;
       for (let i = 0; i < n; i++) {
-        const a = baseA + (i - (n - 1) / 2) * 0.21;
+        const a = baseA + (i - 1) * 0.22;
         const spd = 265 * spdBoost;
-        this.enemyProjs.push({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8.5, dmg: e.dmg, kind: "flash", sprite: "proj_flash", life: 2.9 });
+        this.pushEnemyProj({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8, dmg: Math.round(e.dmg * dmgBoost), kind: "flash", sprite: "proj_flash", life: 2.6 });
       }
     } else if (pat === "star_spiral") {
-      // 漫展 Coser：4~6发青紫旋转星光螺旋弹！
-      const n = barrage ? 6 : 4;
-      e.spiralPhase = (e.spiralPhase || 0) + 0.45;
+      const n = 4;
+      e.spiralPhase = (e.spiralPhase || 0) + 0.52;
       for (let i = 0; i < n; i++) {
         const a = e.spiralPhase + (i / n) * Math.PI * 2;
-        const spd = 215 * spdBoost;
-        this.enemyProjs.push({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8.5, dmg: e.dmg, kind: "star", sprite: "proj_star", life: 3.1 });
+        const spd = 225 * spdBoost;
+        this.pushEnemyProj({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8, dmg: Math.round(e.dmg * dmgBoost), kind: "star", sprite: "proj_star", life: 2.7 });
       }
     } else if (pat === "cross4") {
-      // 漫展摊主：交叉红叉封位弹幕阵！
-      const n = barrage ? 8 : 4;
+      const n = 4;
       for (let i = 0; i < n; i++) {
         const a = baseA + (i / n) * Math.PI * 2;
-        const spd = 225 * spdBoost;
-        this.enemyProjs.push({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 9, dmg: e.dmg, kind: "alert", sprite: "proj_alert", life: 3.0 });
+        const spd = 235 * spdBoost;
+        this.pushEnemyProj({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8.5, dmg: Math.round(e.dmg * dmgBoost), kind: "alert", sprite: "proj_alert", life: 2.7 });
       }
     } else {
-      const shots = barrage || e.isElite ? 3 : 1;
+      const shots = barrage || e.isElite ? 2 : 1;
       for (let i = 0; i < shots; i++) {
         const a = baseA + (i - (shots - 1) / 2) * 0.22;
-        const spd = 240 * spdBoost;
-        this.enemyProjs.push({ x: e.x, y: e.y - 20, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8, dmg: e.dmg, kind: "brick", sprite: spr, life: 2.7 });
+        const spd = 245 * spdBoost;
+        this.pushEnemyProj({ x: e.x, y: e.y - 20, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 7.5, dmg: Math.round(e.dmg * dmgBoost), kind: "brick", sprite: spr, life: 2.5 });
       }
     }
   }
 
   updateEnemies(dt) {
     const p = this.player;
-    const cell = 64;
-    const grid = new Map();
+    this.vampireTethers.length = 0;
+    let slowMult = 1.0;
 
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      const gx = Math.floor(e.x / cell);
-      const gy = Math.floor(e.y / cell);
-      const k = `${gx},${gy}`;
-      let list = grid.get(k);
-      if (!list) { list = []; grid.set(k, list); }
-      list.push(e);
+    // 禁闭官红紫结界对龙哥的移速压制
+    for (let i = 0; i < this.wardenZones.length; i++) {
+      const wz = this.wardenZones[i];
+      if (distSq(p.x, p.y, wz.x, wz.y) <= wz.r * wz.r) slowMult = Math.min(slowMult, 0.74);
     }
 
-    for (const e of this.enemies) {
+    const cell = 96;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
       if (e.dead) continue;
       if (e.hitFlash > 0) e.hitFlash -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
-      if (e.stunTimer > 0) {
+      if (e.reflectShootCd > 0) e.reflectShootCd -= dt;
+      if (e.stunTimer > 0 && !e.isHuaiwan) {
         e.stunTimer -= dt;
         e.x += e.kbx * dt;
         e.y += e.kby * dt;
@@ -1358,45 +1765,118 @@ export class SurvivorEngine {
       const dy = p.y - e.y;
       const d = Math.hypot(dx, dy) || 1;
 
-      if (!e.isBoss && !e.namedElite && d > Math.max(this.viewW, this.viewH) * 0.94 + 260) {
+      if (!e.isBoss && !e.namedElite && d > Math.max(this.viewW, this.viewH) * 0.92 + 240) {
         const ang = Math.atan2(p.vy, p.vx) + (Math.random() - 0.5) * 1.9;
-        const rd = Math.max(this.viewW, this.viewH) * 0.56 + 60;
+        const rd = Math.max(this.viewW, this.viewH) * 0.54 + 55;
         e.x = p.x + Math.cos(ang) * rd;
         e.y = p.y + Math.sin(ang) * rd;
         continue;
       }
 
-      // 靠近骂龙气泡触发（Sakura / 波兰 / 漫展小伙伴！）
-      if (e.roastKey && d < 350) {
+      // 靠近骂龙气泡触发（Sakura / 波兰 / 景三 / 秦川 / 淮晚 / 打假官 / 漫展小伙伴！）
+      if (e.roastKey && d < 390) {
         e.roastCd -= dt;
-        if (e.roastCd <= 0 && this.time - this._lastRoastAt > 2.4) {
+        if (e.roastCd <= 0 && (e.isBoss || this.time - this._lastRoastAt > 2.6)) {
           this._lastRoastAt = this.time;
-          e.roastCd = e.namedElite ? 5.5 : 9.0;
+          e.roastCd = e.isHuaiwan ? 5.0 : e.isBoss ? 6.5 : e.namedElite ? 5.8 : 9.5;
           const lines = ENEMY_ROAST_LINES[e.roastKey];
           if (lines && lines.length > 0) {
             const txt = lines[Math.floor(Math.random() * lines.length)];
-            const border = e.kind === "sakura" ? "#ff8cc6" : e.kind === "poland" ? "#ff5c6c" : "#7ce0ff";
-            this.addSpeechBubble(e, txt, "rgba(24, 14, 28, 0.92)", border, 2.8);
+            const border = e.isHuaiwan ? "#ff2a48" : e.id === "boss_qinchuan" ? "#9be8ff" : e.id === "boss_jingsan" ? "#ff72a8" : e.kind === "sakura" ? "#ff8cc6" : "#7ce0ff";
+            this.addSpeechBubble(e, txt, e.isHuaiwan ? "rgba(10, 6, 14, 0.96)" : "rgba(24, 14, 28, 0.92)", border, 2.8);
           }
+        }
+      }
+
+      // 4 大后期机制怪专属 AI 逻辑
+      if (e.mechanic === "reflector") {
+        e.reflectTimer -= dt;
+        if (e.reflectTimer <= 0) {
+          e.reflectActive = !e.reflectActive;
+          e.reflectTimer = e.reflectActive ? 2.6 : 4.2;
+        }
+      } else if (e.mechanic === "vampire" && d < 245) {
+        this.vampireTethers.push({ x1: e.x, y1: e.y - 24, x2: p.x, y2: p.y - 20 });
+        slowMult = Math.min(slowMult, 0.84);
+        e.vampireHealCd -= dt;
+        if (e.vampireHealCd <= 0) {
+          e.vampireHealCd = 1.15;
+          this.forEachEnemyInRadius(e.x, e.y, 130, (ally) => {
+            if (!ally.isBoss) ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.06));
+          });
+        }
+      } else if (e.mechanic === "warden" && d < 320) {
+        e.wardenCd -= dt;
+        if (e.wardenCd <= 0 && this.wardenZones.length < 4) {
+          e.wardenCd = 5.6;
+          this.wardenZones.push({
+            x: p.x + p.vx * 0.35,
+            y: p.y + p.vy * 0.35,
+            r: 72,
+            life: 3.6,
+            maxLife: 3.6,
+          });
+        }
+      }
+
+      // 纯黑 Boss【淮晚】专属技能：按地镇压暗黑扑杀！
+      if (e.isHuaiwan) {
+        if (e.huaiwanSlamPrep > 0) {
+          e.huaiwanSlamPrep -= dt;
+          e.facing = dx >= 0 ? 1 : -1;
+          if (e.huaiwanSlamPrep <= 0) e.huaiwanSlamRun = 0.38;
+          continue;
+        }
+        if (e.huaiwanSlamRun > 0) {
+          e.huaiwanSlamRun -= dt;
+          e.x += e.slamDirX * e.speed * 3.05 * dt;
+          e.y += e.slamDirY * e.speed * 3.05 * dt;
+          if (distSq(e.x, e.y, p.x, p.y) < (e.r + p.r + 4) ** 2) {
+            this.damagePlayer(Math.round(e.dmg * 1.25));
+          }
+          if (e.huaiwanSlamRun <= 0) {
+            // 落地按地重击震荡：8发暗黑湮灭环弹！
+            this.shake = 10;
+            sound.playBomb();
+            const baseA = Math.atan2(p.y - e.y, p.x - e.x);
+            for (let k = 0; k < 8; k++) {
+              const a = baseA + (k / 8) * Math.PI * 2;
+              this.pushEnemyProj({
+                x: e.x, y: e.y - 24,
+                vx: Math.cos(a) * 290, vy: Math.sin(a) * 290,
+                r: 10.5, dmg: e.dmg,
+                kind: "dark", sprite: "proj_dark", eliteBullet: true, abyssBullet: true, life: 3.0,
+              });
+            }
+          }
+          continue;
+        }
+        e.huaiwanSlamCd -= dt;
+        if (e.huaiwanSlamCd <= 0 && d < 420 && d > 80) {
+          e.huaiwanSlamCd = Math.max(2.6, 4.2 - this.endlessCycle * 0.35);
+          e.huaiwanSlamPrep = 0.52;
+          e.slamDirX = dx / d;
+          e.slamDirY = dy / d;
+          continue;
         }
       }
 
       if (e.charger && !e.isBoss) {
         if (e.chargePrep > 0) {
           e.chargePrep -= dt;
-          if (e.chargePrep <= 0) e.chargeRun = 0.42;
+          if (e.chargePrep <= 0) e.chargeRun = 0.4;
           continue;
         }
         if (e.chargeRun > 0) {
           e.chargeRun -= dt;
-          e.x += e.chargeDirX * e.speed * 2.75 * dt;
-          e.y += e.chargeDirY * e.speed * 2.75 * dt;
+          e.x += e.chargeDirX * e.speed * 2.65 * dt;
+          e.y += e.chargeDirY * e.speed * 2.65 * dt;
           if (distSq(e.x, e.y, p.x, p.y) < (e.r + p.r - 2) ** 2) this.damagePlayer(e.dmg);
           continue;
         }
         e.chargeCd -= dt;
-        if (e.chargeCd <= 0 && d < 330 && d > 95) {
-          e.chargeCd = e.namedElite ? 4.2 : 5.0 + Math.random() * 2.0;
+        if (e.chargeCd <= 0 && d < 320 && d > 95) {
+          e.chargeCd = e.namedElite ? 4.4 : 5.2 + Math.random() * 2.0;
           e.chargePrep = 0.45;
           e.chargeDirX = dx / d;
           e.chargeDirY = dy / d;
@@ -1404,8 +1884,7 @@ export class SurvivorEngine {
         }
       }
 
-      const spd = e.speed * (e.slowTimer > 0 ? 0.52 : 1);
-      // 远程漫展弹幕怪在合适距离会略微放缓保持射程封位！
+      const spd = e.speed * (e.slowTimer > 0 && !e.isHuaiwan ? 0.54 : 1);
       const approachMult = (e.ranged && !e.namedElite && d < 210) ? 0.42 : 1;
       e.vx = (dx / d) * spd * approachMult + e.kbx;
       e.vy = (dy / d) * spd * approachMult + e.kby;
@@ -1417,10 +1896,12 @@ export class SurvivorEngine {
       const gy = Math.floor(e.y / cell);
       let pushX = 0, pushY = 0;
       for (let ox = -1; ox <= 1; ox++) {
+        const hx = (gx + ox + 32768) << 16;
         for (let oy = -1; oy <= 1; oy++) {
-          const bucket = grid.get(`${gx + ox},${gy + oy}`);
-          if (!bucket) continue;
-          for (const other of bucket) {
+          const bucket = this._enemyGrid.get(hx | ((gy + oy + 32768) & 0xffff));
+          if (!bucket || bucket.length === 0) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const other = bucket[j];
             if (other === e || other.dead) continue;
             const sdx = e.x - other.x;
             const sdy = e.y - other.y;
@@ -1428,7 +1909,7 @@ export class SurvivorEngine {
             const d2 = sdx * sdx + sdy * sdy;
             if (d2 > 0.01 && d2 < minD * minD) {
               const dist = Math.sqrt(d2);
-              const f = (minD - dist) * 4.5;
+              const f = (minD - dist) * 4.2;
               pushX += (sdx / dist) * f;
               pushY += (sdy / dist) * f;
             }
@@ -1439,12 +1920,11 @@ export class SurvivorEngine {
       e.x += (e.vx + pushX) * dt;
       e.y += (e.vy + pushY) * dt;
 
-      // 弹幕发射（Sakura / 波兰 / 漫展小分队 / 前挚友！）
-      if (e.ranged && d < 460 && d > 70) {
+      if (e.ranged && d < 450 && d > 70) {
         e.shootCd -= dt;
-        if (e.shootCd <= 0 && this.enemyProjs.length < 180) {
+        if (e.shootCd <= 0 && this.enemyProjs.length < 85) {
           const barrage = this.endlessModifiers.includes("barrage");
-          e.shootCd = e.namedElite ? (barrage ? 1.8 : 2.3) : (barrage ? 2.0 : 2.8);
+          e.shootCd = e.namedElite ? (barrage ? 2.0 : 2.5) : (barrage ? 2.4 : 3.2);
           this.fireEnemyBulletPattern(e, dx, dy, d);
         }
       }
@@ -1456,84 +1936,101 @@ export class SurvivorEngine {
       }
     }
 
-    this.enemies = this.enemies.filter((e) => !e.dead);
+    this.playerSlowFactor = slowMult;
+    compactInPlace(this.enemies, (e) => !e.dead);
   }
 
   tickBossSkills(b, dx, dy, d, dt) {
-    if (b.phase === 1 && b.hp <= b.maxHp * 0.55) {
+    // 双形态 Boss：秦川(温柔形态) → 淮晚(纯黑终极形态)！
+    if (b.isTwoFormHuaiwan && b.phase === 1) {
+      b.phase1Elapsed = (b.phase1Elapsed || 0) + dt;
+      if (b.hp <= b.maxHp * 0.65 || b.phase1Elapsed >= 13.5) {
+        this.transformToHuaiwan(b, false);
+        return;
+      }
+    } else if (b.phase === 1 && b.hp <= b.maxHp * 0.55) {
       b.phase = 2;
       b.speed *= 1.18;
-      this.shake = 12;
+      this.shake = 9;
       sound.playBossWarn();
-      this.spawnParticles(b.x, b.y - 30, "#ffe066", 28, 280);
+      this.spawnParticles(b.x, b.y - 30, "#ffe066", 14, 240);
       if (b.id === "boss3") {
-        this.cb.onToast?.("前对象·二阶段觉醒！", "“姐妹们、漫展同好和群友全员合围！把虚伪造谣者锁死在血月之下！”", 4.5);
-        for (let i = 0; i < 10; i++) {
-          const a = (i / 10) * Math.PI * 2;
-          const k = i % 3 === 0 ? "cos_coser" : i % 3 === 1 ? "bestie" : "guard";
-          this.spawnEnemy(k, this.player.x + Math.cos(a) * 330, this.player.y + Math.sin(a) * 330, 0.82, i % 5 === 0);
+        this.cb.onToast?.("漫展反诈总督察·二阶段揭面！", "“全网网友与漫展同好全员合围！扒掉水手服假女装画皮！”", 4.5);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const k = i % 3 === 0 ? "mech_reflector" : i % 3 === 1 ? "bestie" : "guard";
+          this.spawnEnemy(k, this.player.x + Math.cos(a) * 320, this.player.y + Math.sin(a) * 320, 0.95, i % 3 === 0);
         }
+      } else if (b.id === "boss_jingsan") {
+        this.cb.onToast?.("女 Boss【景三】暴走二阶段！", "“别想再装无辜逃跑了龙哥——吃我全速识破连斩！”", 4.0);
+        this.addSpeechBubble(b, "景三：别装女孩子骗人了，吃我二阶段连斩！", "rgba(44, 12, 32, 0.95)", "#ff72a8", 3.4);
       } else {
-        this.cb.onToast?.(`${b.name} 暴走二阶段！`, "弹幕密度与移速全面狂暴！", 3.5);
+        this.cb.onToast?.(`${b.name} 暴走二阶段！`, "攻速、伤害与移速全面狂暴！", 3.5);
       }
     }
 
     b.skillTimer -= dt;
     if (b.skillTimer <= 0) {
-      b.skillTimer = b.phase === 2 ? 2.0 : 3.0;
-      const n = b.id === "boss5" ? 16 : b.id === "boss4" ? 14 : b.id === "boss3" ? (b.phase === 2 ? 14 : 9) : b.id === "boss2" ? (b.phase === 2 ? 11 : 7) : 6;
+      // 秦川一阶段温柔试探；淮晚二阶段与终局 Boss 高速高伤精准弹幕（不靠垃圾弹海卡顿！）
+      b.skillTimer = b.isHuaiwan ? 1.75 : b.id === "boss_qinchuan" ? 3.8 : b.phase === 2 ? 2.15 : 2.95;
+      const n = b.isHuaiwan ? 12 : b.id === "boss_qinchuan" ? 4 : b.id === "boss5" ? 12 : b.id === "boss4" || b.id === "boss_szust" ? 10 : b.id === "boss_jingsan" ? (b.phase === 2 ? 9 : 6) : b.id === "boss3" ? (b.phase === 2 ? 10 : 7) : 6;
       const baseA = Math.atan2(dy, dx);
       for (let i = 0; i < n; i++) {
-        const a = b.id === "boss1" ? baseA + (i - (n - 1) / 2) * 0.22 : (i / n) * Math.PI * 2 + baseA;
-        const spd = b.id === "boss4" || b.id === "boss5" ? 295 : b.id === "boss3" ? 270 : 240;
-        this.enemyProjs.push({
+        const a = (b.id === "boss1" || b.id === "boss_jingsan") ? baseA + (i - (n - 1) / 2) * 0.2 : (i / n) * Math.PI * 2 + baseA;
+        const spd = b.isHuaiwan ? 325 : b.id === "boss_qinchuan" ? 185 : b.id === "boss4" || b.id === "boss5" ? 290 : b.id === "boss3" || b.id === "boss_jingsan" ? 275 : 245;
+        const spr = b.isHuaiwan ? "proj_dark" : b.id === "boss_jingsan" ? "proj_sakura" : b.id === "boss_szust" ? "proj_mirror" : b.id === "boss3" || b.id === "boss5" ? "proj_star" : b.id === "boss2" ? "proj_alert" : "proj_flash";
+        this.pushEnemyProj({
           x: b.x,
           y: b.y - 28,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          r: b.id === "boss2" || b.id === "boss5" ? 11 : 9.5,
-          dmg: Math.round(b.dmg * 0.8),
-          kind: b.id === "boss3" || b.id === "boss5" ? "star" : b.id === "boss2" ? "alert" : "flash",
-          sprite: b.id === "boss3" || b.id === "boss5" ? "proj_star" : b.id === "boss2" ? "proj_alert" : "proj_flash",
+          r: b.isHuaiwan ? 10.5 : 9.5,
+          dmg: Math.round(b.dmg * (b.isHuaiwan ? 1.0 : b.id === "boss_qinchuan" ? 0.45 : 0.85)),
+          kind: b.isHuaiwan ? "dark" : "star",
+          sprite: spr,
           eliteBullet: true,
-          life: 3.4,
+          abyssBullet: !!b.isHuaiwan,
+          life: 3.1,
         });
       }
 
-      if ((b.id === "boss3" && b.phase === 2) || b.id === "boss5" || b.id === "boss4") {
-        const beamCount = b.id === "boss5" ? 5 : 3;
+      if (b.isHuaiwan || (b.id === "boss3" && b.phase === 2) || b.id === "boss5" || b.id === "boss4" || b.id === "boss_szust") {
+        const beamCount = b.isHuaiwan ? 4 : b.id === "boss5" ? 4 : 2;
         for (let i = 0; i < beamCount; i++) {
           const a = Math.random() * Math.PI * 2;
-          const dist = i === 0 ? 18 : 95 + Math.random() * 105;
+          const dist = i === 0 ? 16 : 90 + Math.random() * 95;
           this.bossBeams.push({
             x: this.player.x + Math.cos(a) * dist,
             y: this.player.y + Math.sin(a) * dist,
-            r: 56,
-            warn: 0.95,
-            active: 0.35,
+            r: 52,
+            warn: b.isHuaiwan ? 0.78 : 0.92,
+            active: 0.3,
             hit: false,
+            isDark: !!b.isHuaiwan,
           });
         }
       }
     }
 
-    if ((b.id === "boss3" && b.phase === 2) || b.id === "boss4") {
+    if ((b.id === "boss3" && b.phase === 2) || b.id === "boss4" || b.id === "boss_szust") {
       b.summonTimer -= dt;
-      if (b.summonTimer <= 0 && this.enemies.length < 150) {
-        b.summonTimer = 8.5;
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
-          const k = i % 3 === 0 ? "cos_photog" : i % 3 === 1 ? "bestie" : "guard";
-          this.spawnEnemy(k, this.player.x + Math.cos(a) * 360, this.player.y + Math.sin(a) * 360, 0.78, i === 0);
+      if (b.summonTimer <= 0 && this.enemies.length < 88) {
+        b.summonTimer = 9.0;
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2;
+          const k = b.id === "boss_szust" ? (i % 2 === 0 ? "mech_splitter" : "mech_reflector") : (i % 2 === 0 ? "mech_vampire" : "guard");
+          this.spawnEnemy(k, this.player.x + Math.cos(a) * 340, this.player.y + Math.sin(a) * 340, 0.9, i === 0);
         }
       }
     }
   }
 
-  // ==================== 投射物（含假发刃弹射 & 漫展通票曲线）、炸弹与随从 ====================
+  // ==================== 投射物（空间网格加速 + 零分配弹射查找！） ====================
   updateProjectiles(dt) {
-    for (const pr of this.projectiles) {
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const pr = this.projectiles[i];
       pr.life -= dt;
+      if (pr.life <= 0) continue;
       if (pr.spiral) {
         const ang = Math.atan2(pr.vy, pr.vx) + pr.turnRate * dt;
         const spd = Math.hypot(pr.vx, pr.vy);
@@ -1546,54 +2043,64 @@ export class SurvivorEngine {
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
 
-      for (const e of this.enemies) {
-        if (e.dead) continue;
+      let stopped = false;
+      this.forEachEnemyInRadius(pr.x, pr.y, pr.r + 48, (e) => {
+        if (stopped || pr.life <= 0) return;
         if (distSq(pr.x, pr.y, e.x, e.y - 16) <= (pr.r + e.r) * (pr.r + e.r)) {
           if (pr.boomerang) {
-            if ((pr.hitCooldowns.get(e) || 0) > this.time) continue;
+            if ((pr.hitCooldowns.get(e) || 0) > this.time) return;
             pr.hitCooldowns.set(e, this.time + 0.24);
-            this.hitEnemy(e, pr.dmg, pr.weaponId, 110);
+            this.hitEnemy(e, pr.dmg, pr.weaponId, 95);
           } else if (pr.bouncing) {
-            if (pr.hitSet.has(e)) continue;
+            if (pr.hitSet.has(e)) return;
             pr.hitSet.add(e);
-            this.hitEnemy(e, pr.dmg, pr.weaponId, 75);
+            this.hitEnemy(e, pr.dmg, pr.weaponId, 65);
             if (pr.bouncesLeft > 0) {
               pr.bouncesLeft--;
-              if (pr.rampDmg) pr.dmg = Math.round(pr.dmg * 1.12);
-              const next = this.enemies
-                .filter((m) => !m.dead && !pr.hitSet.has(m) && distSq(pr.x, pr.y, m.x, m.y) < 340 * 340)
-                .sort((a, b) => distSq(pr.x, pr.y, a.x, a.y) - distSq(pr.x, pr.y, b.x, b.y))[0];
-              if (next) {
-                const a = Math.atan2(next.y - 16 - pr.y, next.x - pr.x);
+              if (pr.rampDmg) pr.dmg = Math.round(pr.dmg * 1.15);
+              let best = null;
+              let bestD2 = 340 * 340;
+              for (let j = 0; j < this.enemies.length; j++) {
+                const m = this.enemies[j];
+                if (m.dead || pr.hitSet.has(m)) continue;
+                const d2 = distSq(pr.x, pr.y, m.x, m.y);
+                if (d2 < bestD2) { bestD2 = d2; best = m; }
+              }
+              if (best) {
+                const a = Math.atan2(best.y - 16 - pr.y, best.x - pr.x);
                 pr.vx = Math.cos(a) * pr.speed;
                 pr.vy = Math.sin(a) * pr.speed;
-                pr.life = Math.max(pr.life, 0.9);
+                pr.life = Math.max(pr.life, 0.85);
               } else {
                 pr.life = 0;
               }
-              break;
+              stopped = true;
             } else {
               pr.life = 0;
-              break;
+              stopped = true;
             }
           } else {
-            if (pr.hitSet.has(e)) continue;
+            if (pr.hitSet.has(e)) return;
             pr.hitSet.add(e);
             pr.pierce--;
-            this.hitEnemy(e, pr.dmg, pr.weaponId, pr.kind?.startsWith("essay") ? 170 : 85);
-            if (pr.pierce <= 0) { pr.life = 0; break; }
+            this.hitEnemy(e, pr.dmg, pr.weaponId, pr.kind?.startsWith("essay") ? 140 : 75);
+            if (pr.pierce <= 0) { pr.life = 0; stopped = true; }
           }
         }
-      }
+      });
       this.hitPropsInCircle(pr.x, pr.y, pr.r, pr.dmg);
     }
-    this.projectiles = this.projectiles.filter((pr) => pr.life > 0);
+    compactInPlace(this.projectiles, (pr) => pr.life > 0);
   }
 
   updateSummonsAndBombs(dt) {
     for (let i = this.thrownBombs.length - 1; i >= 0; i--) {
       const tb = this.thrownBombs[i];
       tb.t += dt;
+      if (tb.targetRef && !tb.targetRef.dead && tb.t < tb.dur * 0.78) {
+        tb.tx = tb.targetRef.x;
+        tb.ty = tb.targetRef.y;
+      }
       if (tb.t >= tb.dur) {
         sound.playBomb();
         this.spawnParticles(tb.tx, tb.ty, tb.evolved ? "#ffe066" : "#ff5268", 14, 220);
@@ -1657,12 +2164,13 @@ export class SurvivorEngine {
         pr.life = 0;
       }
     }
-    this.enemyProjs = this.enemyProjs.filter((pr) => pr.life > 0);
+    compactInPlace(this.enemyProjs, (pr) => pr.life > 0);
   }
 
   updateZonesAndEffects(dt) {
     const p = this.player;
-    for (const z of this.zones) {
+    for (let i = 0; i < this.zones.length; i++) {
+      const z = this.zones[i];
       z.life -= dt;
       z.tick -= dt;
       if (z.evolved) {
@@ -1671,45 +2179,49 @@ export class SurvivorEngine {
       }
       if (z.tick <= 0) {
         z.tick = 0.34;
-        for (const e of this.enemies) {
-          if (e.dead) continue;
+        this.forEachEnemyInRadius(z.x, z.y, z.r + 48, (e) => {
           if (distSq(z.x, z.y, e.x, e.y) <= (z.r + e.r) * (z.r + e.r)) {
-            e.slowTimer = 0.55;
+            if (!e.isHuaiwan) e.slowTimer = 0.55;
             this.hitEnemy(e, z.dmg, "pie", 0);
           }
-        }
+        });
       }
     }
-    this.zones = this.zones.filter((z) => z.life > 0);
-    for (const s of this.slashes) s.life -= dt;
-    this.slashes = this.slashes.filter((s) => s.life > 0);
-    for (const l of this.lightnings) l.life -= dt;
-    this.lightnings = this.lightnings.filter((l) => l.life > 0);
-    for (const dw of this.domainWaves) dw.life -= dt;
-    this.domainWaves = this.domainWaves.filter((dw) => dw.life > 0);
-    for (const bs of this.backstabFlashes) bs.life -= dt;
-    this.backstabFlashes = this.backstabFlashes.filter((bs) => bs.life > 0);
-    for (const fr of this.flashRings) fr.life -= dt;
-    this.flashRings = this.flashRings.filter((fr) => fr.life > 0);
-    for (const lb of this.laserBeams) lb.life -= dt;
-    this.laserBeams = this.laserBeams.filter((lb) => lb.life > 0);
+    compactInPlace(this.zones, (z) => z.life > 0);
+    for (let i = 0; i < this.wardenZones.length; i++) this.wardenZones[i].life -= dt;
+    compactInPlace(this.wardenZones, (w) => w.life > 0);
+    for (let i = 0; i < this.slashes.length; i++) this.slashes[i].life -= dt;
+    compactInPlace(this.slashes, (s) => s.life > 0);
+    for (let i = 0; i < this.lightnings.length; i++) this.lightnings[i].life -= dt;
+    compactInPlace(this.lightnings, (l) => l.life > 0);
+    for (let i = 0; i < this.domainWaves.length; i++) this.domainWaves[i].life -= dt;
+    compactInPlace(this.domainWaves, (dw) => dw.life > 0);
+    for (let i = 0; i < this.backstabFlashes.length; i++) this.backstabFlashes[i].life -= dt;
+    compactInPlace(this.backstabFlashes, (bs) => bs.life > 0);
+    for (let i = 0; i < this.diplomaStrikes.length; i++) this.diplomaStrikes[i].life -= dt;
+    compactInPlace(this.diplomaStrikes, (ds) => ds.life > 0);
+    for (let i = 0; i < this.flashRings.length; i++) this.flashRings[i].life -= dt;
+    compactInPlace(this.flashRings, (fr) => fr.life > 0);
+    for (let i = 0; i < this.laserBeams.length; i++) this.laserBeams[i].life -= dt;
+    compactInPlace(this.laserBeams, (lb) => lb.life > 0);
 
-    for (const bm of this.bossBeams) {
+    for (let i = 0; i < this.bossBeams.length; i++) {
+      const bm = this.bossBeams[i];
       if (bm.warn > 0) {
         bm.warn -= dt;
         if (bm.warn <= 0) {
           sound.playThunder();
-          this.shake = Math.max(this.shake, 7);
+          this.shake = Math.max(this.shake, 5);
         }
       } else {
         bm.active -= dt;
         if (!bm.hit && distSq(bm.x, bm.y, p.x, p.y) <= (bm.r + p.r) * (bm.r + p.r)) {
           bm.hit = true;
-          this.damagePlayer(34 + this.endlessCycle * 7, true);
+          this.damagePlayer((bm.isDark ? 46 : 34) + this.endlessCycle * 8, true);
         }
       }
     }
-    this.bossBeams = this.bossBeams.filter((bm) => bm.warn > 0 || bm.active > 0);
+    compactInPlace(this.bossBeams, (bm) => bm.warn > 0 || bm.active > 0);
   }
 
   updateGemsAndPickups(dt) {
@@ -1786,19 +2298,20 @@ export class SurvivorEngine {
   }
 
   updateParticles(dt) {
-    for (const pt of this.particles) {
+    for (let i = 0; i < this.particles.length; i++) {
+      const pt = this.particles[i];
       pt.life -= dt;
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.vx *= 0.94; pt.vy *= 0.94;
     }
-    this.particles = this.particles.filter((pt) => pt.life > 0);
-    for (const ft of this.floatTexts) { ft.life -= dt; ft.y += ft.vy * dt; }
-    this.floatTexts = this.floatTexts.filter((ft) => ft.life > 0);
-    for (const sb of this.speechBubbles) sb.life -= dt;
-    this.speechBubbles = this.speechBubbles.filter((sb) => sb.life > 0 && sb.target && !sb.target.dead);
-    for (const ai of this.afterimages) ai.alpha -= dt * 2.5;
-    this.afterimages = this.afterimages.filter((ai) => ai.alpha > 0);
+    compactInPlace(this.particles, (pt) => pt.life > 0);
+    for (let i = 0; i < this.floatTexts.length; i++) { this.floatTexts[i].life -= dt; this.floatTexts[i].y += this.floatTexts[i].vy * dt; }
+    compactInPlace(this.floatTexts, (ft) => ft.life > 0);
+    for (let i = 0; i < this.speechBubbles.length; i++) this.speechBubbles[i].life -= dt;
+    compactInPlace(this.speechBubbles, (sb) => sb.life > 0 && sb.target && !sb.target.dead);
+    for (let i = 0; i < this.afterimages.length; i++) this.afterimages[i].alpha -= dt * 2.5;
+    compactInPlace(this.afterimages, (ai) => ai.alpha > 0);
   }
 
   getRunSummary(victory = false, ending = null) {
@@ -1876,8 +2389,21 @@ export class SurvivorEngine {
       ctx.fillRect(Math.floor(camX) - 4, Math.floor(camY) - 4, W + 8, H + 8);
     }
 
-    // 2. 清爽镂空地面法阵层（永远在所有角色与敌弹下方，绝不挡视线！）
+    // 2. 清爽极细地面法阵层 + 禁闭官红紫封锁环
     renderGroundWeaponEffects(ctx, this);
+
+    for (let i = 0; i < this.wardenZones.length; i++) {
+      const wz = this.wardenZones[i];
+      ctx.save();
+      ctx.globalAlpha = clamp(wz.life / 0.6, 0, 1) * 0.55;
+      ctx.fillStyle = "rgba(120, 26, 98, 0.14)";
+      ctx.beginPath(); ctx.arc(wz.x, wz.y, wz.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#e85cff";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 5]);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 3. 经验钞票
     const cashGreen = assets.get("drop_cash_green");
@@ -1909,11 +2435,9 @@ export class SurvivorEngine {
         pk.kind === "snack" ? "item_snack" : "drop_cash_gold";
       const img = assets.get(ik);
       if (pk.kind === "chest") {
-        const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 42);
-        g.addColorStop(0, "rgba(255, 224, 90, 0.7)");
-        g.addColorStop(1, "rgba(255, 160, 40, 0)");
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(0, 0, 42, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255, 224, 90, 0.72)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 24 + Math.sin(pk.bob) * 3, 0, Math.PI * 2); ctx.stroke();
       }
       if (img) {
         ctx.imageSmoothingEnabled = false;
@@ -1937,14 +2461,14 @@ export class SurvivorEngine {
       ctx.restore();
     }
 
-    // 5. 地图龙小弟 NPC
+    // 5. 地图龙小弟 NPC（含女 Boss 景三伪装！）+ 奇遇祭坛
     const xdImg = assets.get("npc_xiaodi");
     for (const npc of this.npcs) {
       ctx.save();
       ctx.translate(npc.x, npc.y);
       ctx.strokeStyle = "rgba(94, 242, 168, 0.75)";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(npc.bob) * 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 24 + Math.sin(npc.bob) * 2.5, 0, Math.PI * 2); ctx.stroke();
       if (xdImg) {
         ctx.imageSmoothingEnabled = false;
         const dh = 54;
@@ -1955,6 +2479,41 @@ export class SurvivorEngine {
       ctx.font = "bold 11px Microsoft YaHei, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("龙小弟(靠近互动)", 0, -58);
+      ctx.restore();
+    }
+
+    for (const rel of this.relics) {
+      ctx.save();
+      ctx.translate(rel.x, rel.y);
+      ctx.strokeStyle = rel.color;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.arc(0, 0, 28 + Math.sin(rel.bob) * 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      const rImg = assets.get(rel.sprite);
+      if (rImg) {
+        ctx.imageSmoothingEnabled = false;
+        const dh = 62;
+        const dw = (rImg.width / rImg.height) * dh;
+        ctx.drawImage(rImg, -dw / 2, -dh + 6, dw, dh);
+      }
+      ctx.fillStyle = rel.color;
+      ctx.font = "bold 11px Microsoft YaHei, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(rel.label, 0, -64);
+      ctx.restore();
+    }
+
+    // 机制怪：黑料汲取吃瓜怪紫色细连线
+    if (this.vampireTethers.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(196, 98, 255, 0.65)";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      for (let i = 0; i < this.vampireTethers.length; i++) {
+        const vt = this.vampireTethers[i];
+        ctx.beginPath(); ctx.moveTo(vt.x1, vt.y1); ctx.lineTo(vt.x2, vt.y2); ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -1991,7 +2550,7 @@ export class SurvivorEngine {
         const img = assets.get(pr.kind === "vending" ? "prop_vending" : "prop_newsstand");
         ctx.save();
         ctx.imageSmoothingEnabled = false;
-        if (pr.hitFlash > 0) ctx.filter = "brightness(2.2)";
+        if (pr.hitFlash > 0) ctx.globalAlpha = 0.72;
         if (img) {
           const dh = 64;
           const dw = (img.width / img.height) * dh;
@@ -2003,11 +2562,8 @@ export class SurvivorEngine {
         const img = assets.get(ob.kind === "lamp" ? "prop_lamp" : "prop_barricade");
         ctx.save();
         if (ob.kind === "lamp") {
-          const g = ctx.createRadialGradient(ob.x, ob.y - 42, 8, ob.x, ob.y - 16, 105);
-          g.addColorStop(0, "rgba(255, 210, 120, 0.2)");
-          g.addColorStop(1, "rgba(0,0,0,0)");
-          ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(ob.x, ob.y - 16, 105, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "rgba(255, 210, 120, 0.08)";
+          ctx.beginPath(); ctx.arc(ob.x, ob.y - 16, 68, 0, Math.PI * 2); ctx.fill();
         }
         ctx.imageSmoothingEnabled = false;
         if (img) {
@@ -2045,16 +2601,14 @@ export class SurvivorEngine {
     for (const bm of this.bossBeams) {
       ctx.save();
       if (bm.warn > 0) {
-        ctx.fillStyle = "rgba(255, 68, 92, 0.22)";
+        ctx.fillStyle = bm.isDark ? "rgba(18, 6, 26, 0.36)" : "rgba(255, 68, 92, 0.18)";
         ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 2.5; ctx.stroke();
-        ctx.beginPath(); ctx.arc(bm.x, bm.y, bm.r * bm.warn, 0, Math.PI * 2);
-        ctx.strokeStyle = "#ff445c"; ctx.stroke();
+        ctx.strokeStyle = bm.isDark ? "#ff2a48" : "#ffe066"; ctx.lineWidth = 2; ctx.stroke();
       } else {
-        ctx.fillStyle = "rgba(255, 58, 86, 0.72)";
-        ctx.fillRect(bm.x - bm.r * 0.55, bm.y - 460, bm.r * 1.1, 460);
-        ctx.fillStyle = "#fff6db";
-        ctx.fillRect(bm.x - bm.r * 0.22, bm.y - 460, bm.r * 0.44, 460);
+        ctx.fillStyle = bm.isDark ? "rgba(18, 6, 24, 0.84)" : "rgba(255, 58, 86, 0.65)";
+        ctx.fillRect(bm.x - bm.r * 0.45, bm.y - 360, bm.r * 0.9, 360);
+        ctx.fillStyle = bm.isDark ? "#ff2a48" : "#fff6db";
+        ctx.fillRect(bm.x - bm.r * 0.14, bm.y - 360, bm.r * 0.28, 360);
       }
       ctx.restore();
     }
@@ -2116,9 +2670,10 @@ export class SurvivorEngine {
     const chest = this.pickups.find((pk) => pk.kind === "chest");
     if (chest) this.drawOffscreenIndicator(ctx, chest, "#ffe066", "宝箱", W, H, camX, camY);
     if (this.npcs[0]) this.drawOffscreenIndicator(ctx, this.npcs[0], "#5ef2a8", "小弟", W, H, camX, camY);
+    if (this.relics[0]) this.drawOffscreenIndicator(ctx, this.relics[0], this.relics[0].color, "奇遇", W, H, camX, camY);
 
     if (this.flashAlpha > 0) {
-      ctx.fillStyle = `rgba(255, 244, 214, ${this.flashAlpha})`;
+      ctx.fillStyle = `rgba(255, 244, 214, ${Math.min(0.28, this.flashAlpha)})`;
       ctx.fillRect(0, 0, W, H);
     }
   }
@@ -2127,11 +2682,23 @@ export class SurvivorEngine {
     if (e.chargePrep > 0) {
       ctx.save();
       ctx.strokeStyle = "rgba(255, 64, 88, 0.85)";
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.5;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.moveTo(e.x, e.y - 16);
-      ctx.lineTo(e.x + e.chargeDirX * 235, e.y - 16 + e.chargeDirY * 235);
+      ctx.lineTo(e.x + e.chargeDirX * 220, e.y - 16 + e.chargeDirY * 220);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (e.huaiwanSlamPrep > 0) {
+      ctx.save();
+      ctx.strokeStyle = "#ff2a48";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 5]);
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y - 24);
+      ctx.lineTo(e.x + e.slamDirX * 320, e.y - 24 + e.slamDirY * 320);
       ctx.stroke();
       ctx.restore();
     }
@@ -2139,25 +2706,36 @@ export class SurvivorEngine {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.44)";
+    ctx.fillStyle = e.isHuaiwan ? "rgba(0, 0, 0, 0.72)" : "rgba(0, 0, 0, 0.44)";
     ctx.beginPath(); ctx.ellipse(0, 2, e.r * 0.9, e.r * 0.36, 0, 0, Math.PI * 2); ctx.fill();
 
-    if (e.isBoss) {
-      const r = e.r * 1.45 + Math.sin(this.time * 8) * 5;
-      ctx.strokeStyle = e.phase === 2 ? "#ffe066" : "#ff3b52";
-      ctx.lineWidth = 3;
+    if (e.isHuaiwan) {
+      const r = e.r * 1.55 + Math.sin(this.time * 10) * 4;
+      ctx.fillStyle = "rgba(10, 4, 16, 0.42)";
+      ctx.beginPath(); ctx.arc(0, -e.drawH * 0.44, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#ff2a48";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    } else if (e.isBoss) {
+      const r = e.r * 1.38 + Math.sin(this.time * 8) * 4;
+      ctx.strokeStyle = e.id === "boss_qinchuan" ? "#9be8ff" : e.phase === 2 ? "#ffe066" : "#ff3b52";
+      ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.arc(0, -e.drawH * 0.42, r, 0, Math.PI * 2); ctx.stroke();
     } else if (e.namedElite) {
       ctx.strokeStyle = e.tagColor;
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(0, -e.drawH * 0.44, e.r * 1.38 + Math.sin(this.time * 9) * 3, 0, Math.PI * 2); ctx.stroke();
-    } else if (e.isElite) {
-      ctx.strokeStyle = "rgba(255, 92, 54, 0.9)";
       ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.arc(0, -e.drawH * 0.45, e.r * 1.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -e.drawH * 0.44, e.r * 1.3 + Math.sin(this.time * 9) * 2.5, 0, Math.PI * 2); ctx.stroke();
+    } else if (e.mechanic === "reflector" && e.reflectActive) {
+      ctx.strokeStyle = "#72f0ff";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, -e.drawH * 0.45, e.r * 1.38, 0, Math.PI * 2); ctx.stroke();
+    } else if (e.isElite) {
+      ctx.strokeStyle = "rgba(255, 92, 54, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, -e.drawH * 0.45, e.r * 1.24, 0, Math.PI * 2); ctx.stroke();
     }
 
-    const bob = Math.sin(this.time * 10 + e.x * 0.05) * 2.5;
+    const bob = Math.sin(this.time * 10 + e.x * 0.05) * 2.2;
     const flip = e.facing > 0 ? -1 : 1;
     ctx.translate(0, bob);
     ctx.scale(flip, 1);
@@ -2165,13 +2743,14 @@ export class SurvivorEngine {
 
     const sprKey = e.isBoss ? (e.phase === 2 ? e.p2Sprite : e.p1Sprite) : e.sprite;
     const img = assets.get(sprKey);
-    const h = e.drawH * (e.isBoss && e.phase === 2 ? 1.15 : 1);
-    if (e.hitFlash > 0) ctx.filter = "brightness(2.35) contrast(1.15)";
+    const h = e.drawH * (e.isBoss && e.phase === 2 && !e.isHuaiwan ? 1.12 : 1);
+    // 零 ctx.filter 受击反馈，彻底消除 Chromium 后期掉帧！
+    if (e.hitFlash > 0) ctx.globalAlpha = 0.7;
     if (img) {
       const w = (img.width / img.height) * h;
       ctx.drawImage(img, -w / 2, -h + 4, w, h);
     } else {
-      ctx.fillStyle = e.namedElite ? e.tagColor : e.isElite ? "#ff9848" : "#e03647";
+      ctx.fillStyle = e.isHuaiwan ? "#110814" : e.namedElite ? e.tagColor : e.isElite ? "#ff9848" : "#e03647";
       ctx.fillRect(-e.r, -h, e.r * 2, h);
     }
     ctx.restore();

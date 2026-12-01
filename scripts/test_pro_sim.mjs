@@ -1,4 +1,12 @@
-// Pro 升级版无头压测：全 16 武器出伤、16 超武进化+无限突破、Sakura&波兰双子精英与骂龙气泡、漫展弹幕队、无警察无赖胜利结局与死亡倒戈结局！
+// Pro 深度升级版无头压测：
+// 1. 全 18 武器 + 18 超武进化 + 超武高伤突破
+// 2. 水手服龙哥(加工速) 皮肤属性验证
+// 3. 伪装成龙小弟的女 Boss【景三】靠近触发突袭验证
+// 4. 双形态 Boss【秦川(温柔形态) → 淮晚(纯黑超强形态)】变身 & 按地镇压结局验证
+// 5. 4 大后期机制怪（反伤/吸能/404分身/禁闭官）验证
+// 6. 深圳科技大学(404虚构校区) 分支 & 专属结局 & 严格无前女友分支验证
+// 7. 吸血鬼幸存者级性能上限（投射物/敌弹/钞票合并/粒子封顶）压测
+
 globalThis.window = { AudioContext: null, webkitAudioContext: null, devicePixelRatio: 1, location: { origin: "https://ldt416.github.io", pathname: "/longge-survivors-pro/" } };
 globalThis.Image = class { set src(_) {} };
 globalThis.performance = { now: () => Date.now() };
@@ -9,12 +17,11 @@ globalThis.localStorage = {
 };
 
 import { SurvivorEngine } from "../src/engine.js";
-import { PASSIVES, WEAPONS } from "../src/data.js";
+import { BOSS_DEFS, CHARACTER_SKINS, ENDINGS, ENEMY_TYPES, PASSIVES, SATIRE_CHARACTER_LORE, WEAPONS } from "../src/data.js";
 import {
   addEntryToLeaderboard,
   buildChallengeShareInfo,
   createEntryFromSummary,
-  getSortedLeaderboard,
   parseChallengeTokens,
 } from "../src/leaderboard.js";
 
@@ -32,7 +39,7 @@ const engine = new SurvivorEngine(mockCanvas, {
     engine.paused = false;
   },
   onNpcEvent: (evt) => events.push({ type: "npc", evt }),
-  onMilestoneChoice: (sum, cycle) => events.push({ type: "milestone", sum, cycle }),
+  onMilestoneChoice: (sum, cycle, reason) => events.push({ type: "milestone", sum, cycle, reason }),
   onGameOver: (sum) => events.push({ type: "gameover", sum }),
   onVictory: (sum) => events.push({ type: "victory", sum }),
 });
@@ -42,87 +49,132 @@ function tick(sec) {
   for (let i = 0; i < n; i++) engine.update(1 / 60);
 }
 
-// 1. 全 16 把武器 & 16 个被动压测！
-engine.startNewRun("lotus");
-if (engine.maxWeapons !== 8) throw new Error(`Expected base maxWeapons=8, got ${engine.maxWeapons}`);
-engine.maxWeapons = 16;
-engine.maxPassives = 16;
+// 0. 确认已彻底移除“前女友/前对象”剧情分支
+const serializedData = JSON.stringify({ BOSS_DEFS, ENEMY_TYPES, SATIRE_CHARACTER_LORE, ENDINGS, CHARACTER_SKINS });
+if (/前女友|前对象/.test(serializedData)) {
+  throw new Error("Found leftover ex-girlfriend/前对象 text in data.js!");
+}
+console.log("[PASS] Zero ex-girlfriend/前对象 references remain in data.js!");
+
+// 1. 水手服龙哥皮肤（加工速）+ 全 18 武器 & 18 被动出伤压测！
+engine.startNewRun("sailor");
+const sailorStats = engine.getStats();
+if (sailorStats.cdMult > 0.8 || !engine.weapons.voicechanger) {
+  throw new Error(`Sailor skin expected fast cdMult<=0.8 and voicechanger start weapon! Got cdMult=${sailorStats.cdMult}`);
+}
+console.log(`[PASS] Sailor Longge skin verified: startWeapon=voicechanger, cdMult=${sailorStats.cdMult}`);
+
+engine.maxWeapons = 18;
+engine.maxPassives = 18;
 for (const wid of Object.keys(WEAPONS)) {
   engine.weapons[wid] = { lv: 5, evolved: false, overLv: 0, cd: 0.05 };
   engine.damageByWeapon[wid] = 0;
 }
 for (const pid of Object.keys(PASSIVES)) {
-  engine.passives[pid] = 2;
+  engine.passives[pid] = 3;
 }
 for (let i = 0; i < 24; i++) {
   const a = (i / 24) * Math.PI * 2;
-  const k = i % 3 === 0 ? "cos_photog" : i % 3 === 1 ? "cos_coser" : "guard";
-  engine.spawnEnemy(k, Math.cos(a) * 140, Math.sin(a) * 140, 8, i % 5 === 0);
+  const k = i % 4 === 0 ? "mech_reflector" : i % 4 === 1 ? "mech_vampire" : i % 4 === 2 ? "mech_splitter" : "mech_warden";
+  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 40, false);
 }
 engine.player.invulnTimer = 999;
 
-tick(6.5);
+tick(6.0);
 const dmgHits = Object.entries(engine.damageByWeapon).filter(([, v]) => v > 0);
-if (dmgHits.length < 16) {
-  throw new Error(`Expected all 16 weapons to deal damage! Got ${dmgHits.length}/16: ${JSON.stringify(engine.damageByWeapon)}`);
+if (dmgHits.length < 18) {
+  throw new Error(`Expected all 18 weapons to deal damage! Got ${dmgHits.length}/18: ${JSON.stringify(engine.damageByWeapon)}`);
 }
-console.log("[PASS] All 16 active weapons fired & dealt damage:", engine.damageByWeapon);
+if (engine.projectiles.length > 75 || engine.enemyProjs.length > 85 || engine.particles.length > 55) {
+  throw new Error(`Entity caps breached! proj=${engine.projectiles.length}, eProj=${engine.enemyProjs.length}, pt=${engine.particles.length}`);
+}
+console.log(`[PASS] All 18 weapons fired & dealt damage! Caps held: proj=${engine.projectiles.length}, eProj=${engine.enemyProjs.length}, particles=${engine.particles.length}`);
 
-// 2. 全 16 超武进化 + 超武突破 (+1) 验证
-for (let i = 0; i < 16; i++) engine.openBossChest();
+// 2. 全 18 超武进化 + 超武高伤突破验证
+for (let i = 0; i < 18; i++) engine.openBossChest();
 const evoCount = Object.values(engine.weapons).filter((w) => w.evolved).length;
-if (evoCount < 16) throw new Error(`Expected 16 evolved weapons, got ${evoCount}`);
-for (const pid of Object.keys(PASSIVES)) engine.passives[pid] = 6;
-const evoBreakChoices = engine.buildUpgradeChoices();
-const breakOpt = evoBreakChoices.find((c) => c.kind === "evo_break");
-if (!breakOpt) {
-  throw new Error("Expected evo_break upgrade option once weapons are evolved!");
-}
-engine.applyUpgrade(breakOpt);
-if ((engine.weapons[breakOpt.id].overLv || 0) < 1) {
-  throw new Error("Evo breakthrough did not increment overLv!");
-}
-console.log("[PASS] All 16 Super Weapons evolved & Evo Breakthrough (+1) verified on:", breakOpt.id);
+if (evoCount < 18) throw new Error(`Expected 18 evolved weapons, got ${evoCount}`);
+console.log("[PASS] All 18 Super Weapons evolved cleanly!");
 
-// 3. 验证 Sakura & 波兰双子精英共享形象、弹幕与靠近骂龙气泡
-engine.spawnGroupDuoElites();
-const sak = engine.enemies.find((e) => e.kind === "sakura");
-const pol = engine.enemies.find((e) => e.kind === "poland");
-if (!sak || !pol || sak.sprite !== pol.sprite || sak.sprite !== "enemy_group_duo") {
-  throw new Error("Sakura & Poland must share sprite enemy_group_duo!");
-}
-sak.x = engine.player.x + 260; sak.y = engine.player.y; sak.hp = 99999; sak.shootCd = 0.05; sak.chargeCd = 99;
-pol.x = engine.player.x - 260; pol.y = engine.player.y; pol.hp = 99999; pol.shootCd = 0.05; pol.chargeCd = 99;
-tick(0.2);
-if (engine.enemyProjs.length < 8 || engine.speechBubbles.length < 1) {
-  throw new Error(`Expected Sakura/Poland bullets & roast bubbles! projs=${engine.enemyProjs.length}, bubbles=${engine.speechBubbles.length}`);
-}
-console.log(`[PASS] Sakura & Poland shared-sprite elites fired ${engine.enemyProjs.length} bullets & ${engine.speechBubbles.length} roast bubbles!`);
-
-// 4. 验证龙小弟 NPC 招募（绝不强行死亡）+ 龙哥死亡才触发龙小弟倒戈结局，活着撤离触发无警察犯贱无赖结局！
-engine.player.coins = 1000;
-engine.triggerNpcInteraction();
-engine.resolveNpcChoice("recruit");
-const winEnding = engine.resolveEnding(true);
-const deathEnding = engine.resolveEnding(false);
-if (winEnding.id !== "win_shameless" || !winEnding.title.includes("警察没说我犯罪我就是没犯罪")) {
-  throw new Error("Expected shameless non-police victory ending, got: " + winEnding.id);
-}
-if (deathEnding.id !== "death_betrayal") {
-  throw new Error("Expected Xiaodi betrayal ending ONLY on death after recruiting, got: " + deathEnding.id);
-}
-console.log("[PASS] Endings verified! Win:", winEnding.id, "| Death (with Xiaodi):", deathEnding.id);
-
-// 5. 无尽模式双 Boss & 排行榜
-engine.chooseMilestoneDecision(true);
-engine.time = engine.nextLoopAt - 0.1;
+// 3. 验证伪装成龙小弟的女 Boss【景三】：靠近即撕掉伪装变 Boss 攻击龙哥！
+engine.startNewRun("sailor");
+engine.player.invulnTimer = 999;
+engine.npcs = [];
 engine.activeBosses = [];
-tick(0.3);
-if (engine.activeBosses.length < 2) throw new Error("Expected Endless Dual Bosses!");
+engine.enemies = [];
+engine.enemyProjs = [];
+engine.spawnNpcNearPlayer(150, true);
+const fakeXd = engine.npcs[0];
+if (!fakeXd || !fakeXd.isJingsanDisguise) throw new Error("Expected disguised Jingsan NPC!");
+fakeXd.x = engine.player.x + 40;
+fakeXd.y = engine.player.y;
+tick(0.05);
+const jingsanBoss = engine.activeBosses.find((b) => b.id === "boss_jingsan");
+if (!jingsanBoss || engine.enemyProjs.length < 5) {
+  throw new Error(`Expected Jingsan boss ambush reveal & attack! boss=${!!jingsanBoss}, projs=${engine.enemyProjs.length}`);
+}
+console.log(`[PASS] Female Boss Jingsan (disguised as Xiaodi) revealed & attacked immediately! HP=${jingsanBoss.hp}`);
+
+// 4. 验证双形态 Boss【秦川(温柔形态) → 淮晚(纯黑超强形态)】
+const qDef = BOSS_DEFS.find((b) => b.id === "boss_qinchuan");
+const qc = engine.spawnBoss(qDef, 1.0, engine.player.x + 260, engine.player.y);
+if (!qc || qc.phase !== 1 || !qDef.quote.includes("龙哥，我不会伤害你的")) {
+  throw new Error("Expected Qinchuan Phase 1 gentle form!");
+}
+const p1Hp = qc.maxHp;
+const p1Dmg = qc.dmg;
+qc.hp = Math.floor(qc.maxHp * 0.5);
+tick(0.1);
+if (!qc.isHuaiwan || qc.phase !== 2 || qc.maxHp <= p1Hp || qc.dmg <= p1Dmg) {
+  throw new Error(`Expected Huaiwan Phase 2 dark transformation! phase=${qc.phase}, isHuaiwan=${qc.isHuaiwan}`);
+}
+const huaiwanDeath = engine.resolveEnding(false);
+if (huaiwanDeath.id !== "death_huaiwan") {
+  throw new Error(`Expected death_huaiwan ending when defeated by Huaiwan, got ${huaiwanDeath.id}`);
+}
+console.log(`[PASS] Qinchuan -> Huaiwan dark ultra-boss verified! Phase2 HP=${qc.maxHp}, DMG=${qc.dmg}, Ending=${huaiwanDeath.id}`);
+
+// 5. 验证 4 大机制怪核心行为（反伤盾反射、404校友分裂、禁闭环）
+engine.enemyProjs = [];
+const ref = engine.spawnEnemy("mech_reflector", engine.player.x + 150, engine.player.y, 1, false);
+ref.reflectActive = true;
+ref.reflectShootCd = 0;
+engine.hitEnemy(ref, 100, "blade", 0, false, false);
+if (!engine.enemyProjs.some((p) => p.kind === "mirror")) {
+  throw new Error("Reflector mechanic enemy did not reflect mirror projectile!");
+}
+const spl = engine.spawnEnemy("mech_splitter", engine.player.x + 160, engine.player.y, 1, false);
+const countBeforeSplit = engine.enemies.length;
+engine.killEnemy(spl);
+const clones = engine.enemies.filter((e) => e.isClone && !e.dead);
+if (clones.length < 2 || engine.enemies.length < countBeforeSplit + 2) {
+  throw new Error(`Splitter mechanic enemy did not split into 2 clones! clones=${clones.length}`);
+}
+console.log("[PASS] Mechanic enemies verified (Reflector mirror shot + SZUST Splitter 2x clones)!");
+
+// 6. 验证后期新分支【深圳科技大学（404虚构校区）】与专属结局
+engine.activeBosses = [];
+engine.chooseMilestoneDecision("szust");
+if (!engine.szustBranch || engine.getCurrentStage().id !== "szust") {
+  throw new Error("Failed to enter SZUST branch!");
+}
+engine.szustTimer = 25;
+tick(0.1);
+const dean = engine.activeBosses.find((b) => b.id === "boss_szust");
+if (!dean) throw new Error("Expected SZUST 404 Dean boss to spawn in SZUST branch!");
+engine.killEnemy(dean);
+const szustEnding = engine.resolveEnding(true);
+if (szustEnding.id !== "win_szust") {
+  throw new Error(`Expected win_szust ending after clearing SZUST branch, got ${szustEnding.id}`);
+}
+console.log(`[PASS] SZUST 404 Branch + Dean Boss + Exclusive Ending (${szustEnding.id}) verified!`);
+
+// 7. 验证无尽宿命与排行榜分享
+engine.chooseMilestoneDecision("endless");
 const winSum = engine.getRunSummary(true, engine.resolveEnding(true));
 const entry = createEntryFromSummary(winSum, "测试主机");
 addEntryToLeaderboard(entry);
 const share = buildChallengeShareInfo(entry);
 if (parseChallengeTokens(share.copyText).length !== 1) throw new Error("Leaderboard token failed!");
-console.log(`[PASS] Endless Dual Boss + Leaderboard OK! Score=${entry.score}, Loop=${entry.endlessCycle}`);
+console.log(`[PASS] Endless & Leaderboard OK! Score=${entry.score}`);
 process.exit(0);

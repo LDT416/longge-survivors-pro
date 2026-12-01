@@ -393,9 +393,11 @@ const engine = new SurvivorEngine(ui.canvas, {
       : `${Math.ceil(player.hp)} / ${player.maxHp}`;
 
     ui.timerText.textContent = fmtTime(time);
-    ui.stageSub.textContent = endlessMode
-      ? `无尽清算 Loop.${endlessCycle} · ${stage.name}`
-      : `${stage.name} (目标 04:40)`;
+    ui.stageSub.textContent = stage.id === "szust"
+      ? `🎓 新分支 · ${stage.name}`
+      : endlessMode
+        ? `无尽宿命 Loop.${endlessCycle} · ${stage.name}`
+        : `${stage.name} (目标 04:40)`;
 
     if (endlessModifiers && endlessModifiers.length > 0) {
       ui.endlessBadges.innerHTML = endlessModifiers.map((id) => {
@@ -451,10 +453,10 @@ const engine = new SurvivorEngine(ui.canvas, {
       ui.bossBar.innerHTML = bosses.map((b) => `
         <div class="boss-row-item">
           <div class="boss-bar-head">
-            <span>${b.name}${b.phase === 2 ? " 【觉醒二阶段】" : ""}</span>
+            <span>${b.name}${b.isHuaiwan ? " 【纯黑终极镇压】" : b.phase === 2 ? " 【觉醒二阶段】" : ""}</span>
             <span>${Math.max(0, Math.ceil(b.hp))} / ${b.maxHp}</span>
           </div>
-          <div class="boss-track"><div class="boss-fill" style="width:${Math.max(0, (b.hp / b.maxHp) * 100)}%"></div></div>
+          <div class="boss-track"><div class="boss-fill ${b.isHuaiwan ? "huaiwan" : ""}" style="width:${Math.max(0, (b.hp / b.maxHp) * 100)}%"></div></div>
         </div>
       `).join("");
     } else {
@@ -500,7 +502,7 @@ const engine = new SurvivorEngine(ui.canvas, {
   },
 
   onNpcEvent(evt) {
-    ui.npcAvatar.src = assets.getUrl("npc_xiaodi") || assets.getUrl("head_normal");
+    ui.npcAvatar.src = assets.getUrl(evt.avatarKey || "npc_xiaodi") || assets.getUrl("head_normal");
     ui.npcTitle.textContent = evt.title;
     ui.npcCoins.textContent = `当前持有昧心钱：${evt.coins}`;
     ui.npcQuote.textContent = evt.quote;
@@ -519,18 +521,26 @@ const engine = new SurvivorEngine(ui.canvas, {
     setScreen("npc");
   },
 
-  onMilestoneChoice(_sum, cycle = 0) {
+  onMilestoneChoice(_sum, cycle = 0, reason = "stage3_clear") {
     const titleEl = $("milestone-modal").querySelector(".ms-title");
     const exitBtn = $("btn-ms-exit");
+    const szustBtn = $("btn-ms-szust");
     const endlessBtn = $("btn-ms-endless");
-    if (cycle >= 1) {
-      titleEl.textContent = `踏破无尽第 ${cycle} 轮双 Boss！要收手结算还是继续深化？`;
+    if (reason === "szust_clear") {
+      titleEl.textContent = "你竟然守住了虚构名校【深圳科技大学】——见好就收还是挑战无尽深渊？";
+      exitBtn.textContent = "🎓 见好就收 · 解锁【学信网404：野鸡校长】分支结局";
+      if (szustBtn) szustBtn.classList.add("hidden");
+      endlessBtn.textContent = "🔥 继续杀入无尽宿命深渊 (+宝箱)";
+    } else if (cycle >= 1) {
+      titleEl.textContent = `踏破无尽第 ${cycle} 轮双 Boss！要收手结算还是继续迎战纯黑淮晚？`;
       exitBtn.textContent = "🚪 见好就收 · 解锁【无尽虚伪皇帝】真结局";
-      endlessBtn.textContent = `🔥 挑战无尽第 ${cycle + 1} 轮（更强词条 + 宝箱！）`;
+      if (szustBtn) szustBtn.classList.add("hidden");
+      endlessBtn.textContent = `🔥 挑战无尽第 ${cycle + 1} 轮（更厚血墙 + 淮晚镇压！）`;
     } else {
-      titleEl.textContent = "你击退了第一波前对象围猎——要继续狂妄下去吗？";
+      titleEl.textContent = "你击退了漫展反诈总督察——下一步往哪逃？";
       exitBtn.textContent = "🚪 见好就收 · 进入【你真的赢了吗？】结局";
-      endlessBtn.textContent = "🔥 拒绝收手！踏入无尽清算轮回 (+宝箱)";
+      if (szustBtn) szustBtn.classList.remove("hidden");
+      endlessBtn.textContent = "🔥 直接踏入无尽宿命深渊 (+宝箱)";
     }
     setScreen("milestone");
   },
@@ -718,9 +728,13 @@ window.addEventListener("blur", () => { engine.clearInput(); hideJoystick(); });
 
 $("btn-play").addEventListener("click", startGame);
 $("btn-chest-ok").addEventListener("click", closeChest);
-$("btn-ms-exit").addEventListener("click", () => engine.chooseMilestoneDecision(false));
+$("btn-ms-exit").addEventListener("click", () => engine.chooseMilestoneDecision("exit"));
+$("btn-ms-szust")?.addEventListener("click", () => {
+  engine.chooseMilestoneDecision("szust");
+  setScreen("playing");
+});
 $("btn-ms-endless").addEventListener("click", () => {
-  engine.chooseMilestoneDecision(true);
+  engine.chooseMilestoneDecision("endless");
   setScreen("playing");
 });
 
@@ -891,12 +905,12 @@ function handleIncomingUrlChallenge() {
 window.__SURVIVOR_PRO__ = { engine, startGame, getState: () => state, refreshCloudBoard };
 
 const LOADING_TIPS = [
-  "正在印制《小饿龙良心报》与满地避雷传单...",
-  "正在通知群友 Sakura 与 波兰 拎键盘赶往现场...",
-  "漫展摄影师正在给长焦单反装填曝光闪光弹...",
-  "小饿龙正在练习口癖：“警察没说我犯罪我就是没犯罪！”",
-  "正在装配 16 大讽刺武器与超武无限突破核心...",
-  "小贴士：后期弹幕密集时，点右上角 👁 按钮可切超清透视野！",
+  "小饿龙正在换上水手服练习夹子音：“我是女孩子哦~”",
+  "警告：地图上的「龙小弟」里可能藏着伪装的女 Boss【景三】！",
+  "秦川微笑着说“龙哥，我不会伤害你的”——别信，他黑化后的【淮晚】会把你按在地上打！",
+  "学信网正在核查龙哥编造的虚构名校【深圳科技大学】……返回 404 Not Found！",
+  "已启用吸血鬼幸存者级性能优化：溢出弹数转高额伤害 + 极细不晃眼环刃特效！",
+  "小贴士：后期机制怪与血墙越堆越猛，可点右上角 👁 按钮切超极简视野！",
 ];
 
 async function boot() {

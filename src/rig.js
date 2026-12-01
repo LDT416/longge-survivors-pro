@@ -44,7 +44,11 @@ export function drawLonggeSurvivor(ctx, p) {
     ctx.globalAlpha = 0.56;
   }
   if ((p.hitFlash ?? 0) > 0) {
-    ctx.filter = "brightness(2.3) saturate(1.7)";
+    ctx.strokeStyle = "rgba(255, 90, 108, 0.85)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -26, 26, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   const cyc = t * 15.5;
