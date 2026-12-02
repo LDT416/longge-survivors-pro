@@ -7,10 +7,74 @@ export const MAX_WEAPON_LV = 8;      // 武器等级上限大提升！(Lv.5 即�
 export const EVO_MIN_WEAPON_LV = 5;  // 保持 Lv.5 即可进化的顺畅手感
 export const MAX_PASSIVE_LV = 6;     // 被动等级上限提升至 6 级
 export const BASE_STAGE_DURATION = 480; // 完整 8 分钟高节奏主线体验（+ 深科大分支 + 15~20分钟无尽轮回！）
-export const APP_VERSION = "v2.4.0";
+export const APP_VERSION = "v2.5.0";
+
+// 6 种街机道具两两组合融合技（任意两个道具连捡即可触发，告别视觉与玩法单一！）
+export const ITEM_COMBOS = [
+  {
+    id: "thunder_ebike",
+    pair: ["ebike", "superbattery"],
+    name: "⚡ 超频雷霆鬼火电驴",
+    color: "#72f0ff",
+    dur: 9.5,
+    desc: "电瓶车 + 超载充电宝：飙车移速 +85%、碾压伤翻倍，车身沿途每 0.35 秒劈下高压细雷轰炸四周！",
+  },
+  {
+    id: "ice_ebike",
+    pair: ["ebike", "timestop"],
+    name: "🧊 寒冰飘移冰封撞车",
+    color: "#9ce6ff",
+    dur: 8.0,
+    desc: "电瓶车 + 时停遥控器：时停延长 +3 秒，极速冰面飘移撞击敌人直接触发 2.8 倍碎冰斩杀！",
+  },
+  {
+    id: "bomb_ebike",
+    pair: ["ebike", "fakepacket"],
+    name: "🧨 沿路撒假红包轰炸车",
+    color: "#ff8599",
+    dur: 8.5,
+    desc: "电瓶车 + 假红包诱饵：飙车期间每 1.6 秒自动朝身后甩出假红包诱饵炸弹，边跑边聚怪连环爆金币！",
+  },
+  {
+    id: "quantum_stop",
+    pair: ["superbattery", "timestop"],
+    name: "🌌 量子时停零冷却超频",
+    color: "#c878ff",
+    dur: 7.0,
+    desc: "超载充电宝 + 时停遥控器：延长时停并将全武器冷却压到极限 + 100% 必定暴击，瞬间融化 Boss！",
+  },
+  {
+    id: "emp_packet",
+    pair: ["superbattery", "fakepacket"],
+    name: "🧲 高压电磁吸金核爆红包",
+    color: "#ffe066",
+    dur: 4.0,
+    desc: "超载充电宝 + 假红包诱饵：480px 超大电磁吸怪聚堆并持续电击，爆破造成 3 倍雷爆 + 全屏自动吸金！",
+  },
+  {
+    id: "freeze_packet",
+    pair: ["timestop", "fakepacket"],
+    name: "💎 冰封冻结定时钞票核爆",
+    color: "#7ee8ff",
+    dur: 4.5,
+    desc: "时停遥控器 + 假红包诱饵：把全场怪冻在红包周围，倒计时结束引爆 2.6 倍冰晶核爆并狂掉红钞票！",
+  },
+];
 
 // 每次更新维护此版本公告列表，新版本首次打开自动向所有玩家弹出提示！
 export const CHANGELOG = [
+  {
+    version: "v2.5.0",
+    date: "2026-12-02",
+    title: "⚡ 6 大道具融合组合技 + 全网最火抽象梗三巨头（奶蛙/MJ蜘蛛侠/灭霸）！",
+    items: [
+      "新增【街机道具两两融合组合技】：电瓶车、超载充电宝、时停遥控器、假红包任意两件连捡自动融合成 6 种专属大招（如⚡超频雷霆鬼火电驴、🧊寒冰飘移撞车、🧨沿路撒红包轰炸车、🌌量子零冷却时停等）！",
+      "地图新增【双道具融合补给箱】：碰一下立刻爆出 2 件不同街机道具，自由搭配你想玩的组合技！",
+      "加入全网爆火抽象梗敌人【🐸 抽象奶蛙（奶娃）】：捧腹魔性狂笑“哟齁齁齁”并释放精神狂笑波！",
+      "加入全网爆火抽象梗敌人【🕷️ MJ 胖子蜘蛛侠】：头戴安全帽工地兜售 78 元不烧心盒饭，挨打还会发出可观测宇宙最绝望的“MJ——”！",
+      "加入全网爆火抽象精英【🟣 紫薯精·灭霸】：高举无限手套打响指！响指会射出 6 颗宝石弹，还会公平随机消灭周围一半普通小怪变经验钞票（甚至能引诱他帮龙哥清怪）！",
+    ],
+  },
   {
     version: "v2.4.0",
     date: "2026-12-02",
@@ -581,6 +645,21 @@ export const ENEMY_ROAST_LINES = {
     "虹夏：装女孩子骗网友还嘴硬？尝尝 20% 血量上限远距离斩击！",
     "虹夏：流血减速跑不动了吧？今天看你往哪躲！",
   ],
+  naiwa: [
+    "奶蛙：哟齁齁齁！龙哥你这水手服比我还抽象！",
+    "奶蛙：深圳科技大学？哟齁齁齁笑得我肚皮疼！",
+    "奶蛙：脑干缺失遇上厚颜无耻，哟齁齁齁齁！",
+  ],
+  mjspider: [
+    "MJ蜘蛛侠：78块一份吃了不烧心，龙哥买份盒饭吧——MJ！！",
+    "MJ蜘蛛侠：连78元工地盒饭都要白嫖拉黑？！可观测宇宙最绝望的一声——MJ！！",
+    "MJ蜘蛛侠：我工地卖盒饭都比你编学校踏实——MJ！",
+  ],
+  thanos: [
+    "紫薯精灭霸：看见龙哥这种双标怪，全网都开始理解我了！",
+    "紫薯精灭霸：毁灭吧赶紧的累了——吃我一个公平响指！",
+    "紫薯精灭霸：小孩子才做选择，你的假文凭和黑料我全都要爆！",
+  ],
 };
 
 // 龙哥专属超级犯贱无赖得意口癖
@@ -653,6 +732,52 @@ export const ENEMY_TYPES = {
     xp: 62,
     score: 130,
     mechanic: "warden",
+  },
+
+  // 3 大全网爆火抽象梗敌人（奶蛙 / MJ胖子蜘蛛侠 / 紫薯精灭霸！）
+  meme_naiwa: {
+    label: "抽象奶蛙（奶娃）",
+    sprite: "enemy_meme_naiwa",
+    hp: 120,
+    dmg: 18,
+    speed: 112,
+    r: 19,
+    drawH: 58,
+    xp: 44,
+    score: 95,
+    mechanic: "naiwa",
+    roastKey: "naiwa",
+  },
+  meme_mjspider: {
+    label: "MJ 胖子蜘蛛侠",
+    sprite: "enemy_meme_mjspider",
+    hp: 145,
+    dmg: 20,
+    speed: 96,
+    r: 20,
+    drawH: 60,
+    xp: 50,
+    score: 110,
+    ranged: true,
+    bulletPattern: "lunchbox3",
+    projSprite: "proj_flash",
+    roastKey: "mjspider",
+  },
+  meme_thanos: {
+    label: "抽象紫薯精 · 灭霸",
+    shortTag: "灭霸",
+    tagColor: "#c878ff",
+    sprite: "enemy_meme_thanos",
+    hp: 580,
+    dmg: 28,
+    speed: 94,
+    r: 26,
+    drawH: 78,
+    xp: 165,
+    score: 360,
+    namedElite: true,
+    mechanic: "thanos",
+    roastKey: "thanos",
   },
 
   // 两大群友专属命名霸体精英（共用完全一致的群友像素形象 enemy_group_duo！）
@@ -1049,6 +1174,13 @@ export const SATIRE_CHARACTER_LORE = [
     role: "真假难辨的街头小跟班",
     avatarKey: "npc_xiaodi",
     bio: "19 岁的单纯少年，真身可以帮你招募随行或扩充 10 格装备槽位；但千万小心——地图上的龙小弟里混着女 Boss「景三」的伪装！靠过去之前先做好迎战准备！",
+  },
+  {
+    id: "abstract_trio",
+    name: "全网抽象三巨头：奶蛙 / MJ蜘蛛侠 / 紫薯精灭霸",
+    role: "乱入街区的现象级互联网抽象梗敌军",
+    avatarKey: "enemy_meme_naiwa",
+    bio: "捧腹魔性狂笑“哟齁齁齁”的抽象奶蛙、在工地兜售78元不烧心盒饭并发出绝望“MJ——”的胖子蜘蛛侠，以及高举无限手套公平打响指（甚至顺手消灭一半小怪！）的紫薯精灭霸！",
   },
 ];
 

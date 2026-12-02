@@ -56,18 +56,31 @@ export function drawLonggeSurvivor(ctx, p) {
   const bob = ridingEbike ? Math.sin(t * 28) * 1.4 : moving ? Math.abs(Math.sin(cyc)) * -3.5 : Math.sin(t * 4) * 1.4;
   ctx.translate(0, bob);
 
-  // 骑乘龙哥二手电瓶车时：在脚下绘制车灯微光与酷炫小电驴像素贴图，并把龙哥抬高坐上车座！
+  // 骑乘龙哥二手电瓶车时：在脚下绘制车灯微光、组合技专属细环与酷炫小电驴像素贴图，并把龙哥抬高坐上车座！
   const ebikeImg = ridingEbike ? assets.get("item_ebike") : null;
   if (ridingEbike) {
     ctx.save();
-    // 车头淡黄微光束（极简轻量不晃眼）
-    ctx.fillStyle = "rgba(255, 236, 138, 0.16)";
+    const cid = p.comboId || "";
+    ctx.fillStyle =
+      cid === "ice_ebike" ? "rgba(130, 232, 255, 0.22)" :
+      cid === "thunder_ebike" ? "rgba(114, 240, 255, 0.22)" :
+      cid === "bomb_ebike" ? "rgba(255, 110, 128, 0.22)" :
+      "rgba(255, 236, 138, 0.16)";
     ctx.beginPath();
     ctx.moveTo(22, -18);
-    ctx.lineTo(78, -32);
-    ctx.lineTo(78, -2);
+    ctx.lineTo(84, -34);
+    ctx.lineTo(84, -2);
     ctx.closePath();
     ctx.fill();
+    if (cid === "thunder_ebike" || cid === "ice_ebike" || cid === "bomb_ebike") {
+      ctx.strokeStyle = cid === "ice_ebike" ? "#9ce6ff" : cid === "thunder_ebike" ? "#ffe066" : "#ff6884";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(0, -16, 36 + Math.sin(t * 14) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     if (ebikeImg) {
       const eh = 50;
       const ew = (ebikeImg.width / ebikeImg.height) * eh;

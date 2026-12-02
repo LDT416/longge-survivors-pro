@@ -73,6 +73,10 @@ export const MANIFEST = {
   item_superbattery: "./assets/sprites/item_superbattery.png",
   item_timestop: "./assets/sprites/item_timestop.png",
   item_fakepacket: "./assets/sprites/item_fakepacket.png",
+  item_combo_box: "./assets/sprites/item_combo_box.png",
+  enemy_meme_naiwa: "./assets/sprites/enemy_meme_naiwa.png",
+  enemy_meme_mjspider: "./assets/sprites/enemy_meme_mjspider.png",
+  enemy_meme_thanos: "./assets/sprites/enemy_meme_thanos.png",
 
   // 城市街景障碍物、可击破物件 & 地图奇遇祭坛
   prop_newsstand: "./assets/sprites/prop_newsstand.png",
@@ -208,7 +212,7 @@ class AssetBank {
             const img = new Image();
             img.onload = () => finish(img);
             img.onerror = () => finish(null);
-            img.src = src + "?v=6";
+            img.src = src + "?v=7";
           })
       )
     );

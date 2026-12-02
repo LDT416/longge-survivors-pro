@@ -121,6 +121,7 @@ SHEETS_2X2 = [
     ("sheet_enemies_mechanics.png", ["enemy_mech_reflector.png", "enemy_mech_vampire.png", "enemy_mech_splitter.png", "enemy_mech_warden.png"]),
     ("sheet_boss_hongxia_events.png", ["boss_hongxia_p1.png", "boss_hongxia_p2.png", "evt_academic_expose.png", "evt_rant_post.png"]),
     ("sheet_items_ebike.png", ["item_ebike.png", "item_superbattery.png", "item_timestop.png", "item_fakepacket.png"]),
+    ("sheet_memes_and_combo.png", ["enemy_meme_naiwa.png", "enemy_meme_mjspider.png", "enemy_meme_thanos.png", "item_combo_box.png"]),
 ]
 
 SHEETS_2X2_ICONS = [
@@ -172,6 +173,9 @@ SHEETS_4X4_ICONS = [
 
 TILES = ["tile_stage1_office.png", "tile_stage2_campus.png", "tile_stage3_alley.png", "tile_stage4_bloodtower.png", "tile_stage5_szust.png"]
 CGS = ["cg_death_wheel.png", "cg_death_island.png", "cg_win_siren.png", "cg_win_betrayal.png"]
+SINGLE_SPRITES = [
+    ("single_meme_mjspider.png", "enemy_meme_mjspider.png"),
+]
 
 
 def slice_grid(sheet_path: str, names: list[str], cols: int, rows: int, out_dir: str, max_dim: int):
@@ -244,6 +248,12 @@ def main():
         if os.path.exists(p):
             print(f"[Slice 2x2] {fname}")
             all_qa.extend(slice_grid(p, names, 2, 2, SPR_DIR, max_dim=220))
+
+    for fname, out_name in SINGLE_SPRITES:
+        p = os.path.join(RAW_DIR, fname)
+        if os.path.exists(p):
+            print(f"[Slice 1x1 Override] {fname}")
+            all_qa.extend(slice_grid(p, [out_name], 1, 1, SPR_DIR, max_dim=220))
 
     for fname, names in SHEETS_4X4_ICONS:
         p = os.path.join(RAW_DIR, fname)

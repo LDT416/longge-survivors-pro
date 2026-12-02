@@ -17,7 +17,7 @@ globalThis.localStorage = {
 };
 
 import { SurvivorEngine } from "../src/engine.js";
-import { APP_VERSION, BOSS_DEFS, CHANGELOG, CHARACTER_SKINS, ENDINGS, ENEMY_TYPES, META_UPGRADES, PASSIVES, SATIRE_CHARACTER_LORE, WEAPONS } from "../src/data.js";
+import { APP_VERSION, BOSS_DEFS, CHANGELOG, CHARACTER_SKINS, ENDINGS, ENEMY_TYPES, ITEM_COMBOS, META_UPGRADES, PASSIVES, SATIRE_CHARACTER_LORE, WEAPONS } from "../src/data.js";
 import {
   addEntryToLeaderboard,
   bankRunCoins,
@@ -296,7 +296,73 @@ if (dummy.hp >= dummy.maxHp) {
 }
 console.log(`[PASS] Street Items (E-bike ram + SuperBattery + TimeStop + FakePacket Lure) & Changelog ${APP_VERSION} verified!`);
 
-// 11. 验证无尽宿命与排行榜分享
+// 11. 验证 v2.5.0 6 大街机道具融合组合技 + 双道具融合箱 + 抽象梗三巨头（奶蛙/MJ蜘蛛侠/紫薯精灭霸）！
+if (!Array.isArray(ITEM_COMBOS) || ITEM_COMBOS.length !== 6) {
+  throw new Error(`Expected 6 ITEM_COMBOS, got ${ITEM_COMBOS?.length}`);
+}
+engine.startNewRun("default");
+engine.enemies = [];
+engine.pickups = [];
+engine.player.invulnTimer = 999;
+// 11a. 双道具融合箱：拾取后爆出 2 件不同的街机道具
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "combo_box", bob: 0 });
+tick(0.05);
+const droppedStreet = engine.pickups.filter((pk) => ["ebike", "superbattery", "timestop", "fakepacket"].includes(pk.kind));
+if (droppedStreet.length < 2 || droppedStreet[0].kind === droppedStreet[1].kind) {
+  throw new Error(`combo_box must spawn 2 distinct street items! got ${JSON.stringify(droppedStreet.map((x) => x.kind))}`);
+}
+// 11b. 道具组合 1：电瓶车 + 超载充电宝 -> 超频雷霆鬼火电驴 (thunder_ebike)
+engine.pickups = [];
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "ebike", bob: 0 });
+tick(0.05);
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "superbattery", bob: 0 });
+tick(0.05);
+if (engine.activeCombo?.id !== "thunder_ebike") {
+  throw new Error(`Expected thunder_ebike combo, got ${engine.activeCombo?.id}`);
+}
+// 11c. 道具组合 2：超载充电宝 + 时停遥控器 -> 量子时停零冷却超频 (quantum_stop, 100% 暴击)
+engine.activeCombo = null;
+engine.ebikeTimer = 0;
+engine.superBatteryTimer = 8;
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "timestop", bob: 0 });
+tick(0.05);
+if (engine.activeCombo?.id !== "quantum_stop" || engine.getStats().critChance < 0.99) {
+  throw new Error(`Expected quantum_stop combo with 100% crit, got id=${engine.activeCombo?.id}, crit=${engine.getStats().critChance}`);
+}
+// 11d. 抽象梗三巨头验证：奶蛙、MJ胖子蜘蛛侠（78元盒饭3连扇形弹）、紫薯精灭霸（打响指消灭一半普通小怪 + 6宝石弹）
+engine.startNewRun("default");
+engine.enemies = [];
+engine.enemyProjs = [];
+engine.player.invulnTimer = 999;
+const nw = engine.spawnEnemy("meme_naiwa", engine.player.x + 150, engine.player.y, 1, false);
+const mj = engine.spawnEnemy("meme_mjspider", engine.player.x + 210, engine.player.y, 1, false);
+if (!nw || !mj) throw new Error("Failed to spawn meme_naiwa or meme_mjspider!");
+mj.shootCd = 0.02;
+tick(0.1);
+const mjShots = engine.enemyProjs.filter((p) => p.kind === "flash").length;
+if (mjShots < 3) {
+  throw new Error(`Expected meme_mjspider to fire 3 lunchbox fan projectiles! got ${mjShots}`);
+}
+engine.enemyProjs = [];
+for (let i = 0; i < 16; i++) {
+  engine.spawnEnemy("colleague_m", engine.player.x + 220 + (i % 4) * 14, engine.player.y + Math.floor(i / 4) * 14 - 24, 1, false);
+}
+const th = engine.spawnEnemy("meme_thanos", engine.player.x + 250, engine.player.y, 1, true);
+if (!th) throw new Error("Failed to spawn meme_thanos!");
+const mobsBeforeSnap = engine.enemies.filter((e) => !e.dead && !e.isElite && !e.isBoss).length;
+th.thanosSnapCd = 0.02;
+tick(0.1);
+if (th.thanosSnapPrep <= 0) throw new Error("Expected meme_thanos to start thanosSnapPrep charge!");
+th.thanosSnapPrep = 0.02;
+tick(0.1);
+const mobsAfterSnap = engine.enemies.filter((e) => !e.dead && !e.isElite && !e.isBoss).length;
+const gemShots = engine.enemyProjs.filter((p) => p.kind === "star" && p.eliteBullet).length;
+if (gemShots < 6 || mobsAfterSnap >= mobsBeforeSnap) {
+  throw new Error(`Thanos snap failed! gemShots=${gemShots}, mobsBefore=${mobsBeforeSnap}, mobsAfter=${mobsAfterSnap}`);
+}
+console.log(`[PASS] v2.5.0 Item Combos (6 pairs + combo_box) & Abstract Memes (Naiwa / MJ Spider-Man / Thanos Snap ${mobsBeforeSnap}->${mobsAfterSnap}) verified!`);
+
+// 12. 验证无尽宿命与排行榜分享
 engine.chooseMilestoneDecision("endless");
 const winSum = engine.getRunSummary(true, engine.resolveEnding(true));
 const entry = createEntryFromSummary(winSum, "测试主机");

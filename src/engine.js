@@ -15,6 +15,7 @@ import {
   ENEMY_ROAST_LINES,
   ENEMY_TYPES,
   EVO_MIN_WEAPON_LV,
+  ITEM_COMBOS,
   LONGGE_SHAMELESS_QUOTES,
   MAX_PASSIVE_LV,
   MAX_WEAPON_LV,
@@ -78,7 +79,8 @@ export class SurvivorEngine {
     this.propSpawnTimer = 4.0;
     this.npcSpawnTimer = 22.0;
     this.relicSpawnTimer = 38.0;
-    this.streetItemTimer = 24.0;
+    this.streetItemTimer = 20.0;
+    this.thanosSpawnTimer = 115.0;
     this.randomEventTimer = 46.0;
     this.duoSpawnTimer = 95.0; // 95s 首次迎来群友双子精英 Sakura & 波兰！
     this.ringEventTriggered = false;
@@ -98,6 +100,9 @@ export class SurvivorEngine {
     this.ebikeRamCd = 0;
     this.superBatteryTimer = 0;
     this.timeStopTimer = 0;
+    this.lastStreetItem = null; // { kind, at } 6.5秒道具融合窗口！
+    this.activeCombo = null;    // { id, name, color, timer, maxTimer, tickCd }
+    this.thanosSnapRings = [];  // 灭霸响指预警/爆发特效！
     this._enemyHpCurseMult = 1.0;
     this._permCdMult = 1.0;
     this._permSpdMult = 1.0;
@@ -154,6 +159,7 @@ export class SurvivorEngine {
       bleedSlowTimer: 0,
       bleedTick: 0,
       ebikeTimer: 0,
+      comboId: "",
       dashTimer: 0,
       dashCd: 0,
       dashMaxCd: 2.8 * (this.skinDef.mods.dashCdMult || 1),
@@ -278,15 +284,18 @@ export class SurvivorEngine {
     const bleedSlow = (this.player?.bleedSlowTimer || 0) > 0 ? 0.62 : 1.0;
     const ridingEbike = (this.ebikeTimer || 0) > 0;
     const batteryOn = (this.superBatteryTimer || 0) > 0;
+    const cid = this.activeCombo?.id || "";
+    const quantumOn = cid === "quantum_stop";
+    const thunderBike = cid === "thunder_ebike";
     return {
       maxHp: Math.round(130 * (sm.hpMult || 1) * (1 + (mt.meta_hp || 0) * 0.12 + (ps.skin || 0) * 0.22 + (ps.powerbank || 0) * 0.12) + lvBonus * 3),
       regen: 0.42 + (mt.meta_hp || 0) * 0.25 + (ps.skin || 0) * 0.75,
-      cdMult: Math.max(0.18, (sm.cdMult || 1) * (this._permCdMult || 1) * (1 - (mt.meta_cd || 0) * 0.04) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1) * (batteryOn ? 0.55 : 1) * evCdMult),
+      cdMult: Math.max(0.14, (sm.cdMult || 1) * (this._permCdMult || 1) * (1 - (mt.meta_cd || 0) * 0.04) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1) * (batteryOn ? 0.55 : 1) * (quantumOn ? 0.52 : 1) * evCdMult),
       bonusProj: ps.keyboard || 0,
       areaMult: (sm.areaMult || 1) * (1 + (ps.oven || 0) * 0.15),
       dmgMult: Math.max(0.5, (sm.dmgMult || 1) * (1 + lvBonus * 0.025 + (mt.meta_dmg || 0) * 0.08 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0) + evDmg)),
       antiToughMult: 1 + (mt.meta_crit || 0) * 0.07 + (ps.brochure || 0) * 0.14,
-      moveSpeed: Math.max(85, 200 * (sm.spdMult || 1) * (this._permSpdMult || 1) * (1 + (mt.meta_spd || 0) * 0.04 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (ridingEbike ? 1.65 : (this.playerSlowFactor || 1) * bleedSlow) * evSpdMult),
+      moveSpeed: Math.max(85, 200 * (sm.spdMult || 1) * (this._permSpdMult || 1) * (1 + (mt.meta_spd || 0) * 0.04 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (ridingEbike ? (thunderBike ? 1.85 : 1.65) : (this.playerSlowFactor || 1) * bleedSlow) * evSpdMult),
       magnetR: 98 * (1 + (mt.meta_spd || 0) * 0.12 + (ps.shoes || 0) * 0.28) * (ridingEbike ? 1.35 : 1),
       ccMult: 1 + (ps.badge || 0) * 0.25,
       dmgReduce: Math.min(0.75, (ps.sunglass || 0) * 0.08 + (ridingEbike ? 0.5 : 0)),
@@ -294,7 +303,7 @@ export class SurvivorEngine {
       bulletDmgReduce: Math.min(0.48, (ps.hypocrisy || 0) * 0.1),
       invulnBonus: (ps.sunglass || 0) * 0.05,
       greedMult: (sm.greedMult || 1) * (1 + (mt.meta_greed || 0) * 0.14 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16) * (spotOn ? 1.5 : 1) * evGreedMult,
-      critChance: Math.min(0.95, 0.14 + (sm.critBonus || 0) + (mt.meta_crit || 0) * 0.03 + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0) + evCrit),
+      critChance: quantumOn ? 1.0 : Math.min(0.95, 0.14 + (sm.critBonus || 0) + (mt.meta_crit || 0) * 0.03 + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0) + evCrit),
       critMult: 1.65 + (ps.cloak || 0) * 0.24,
       projSpdMult: (sm.projSpdMult || 1) * (1 + (ps.filter || 0) * 0.18) * (batteryOn ? 1.25 : 1),
       dashMaxCd: Math.max(1.15, 2.8 * (sm.dashCdMult || 1) * Math.pow(0.88, ps.mask || 0)),
@@ -1087,7 +1096,12 @@ export class SurvivorEngine {
     if (this.ebikeTimer > 0) this.ebikeTimer = Math.max(0, this.ebikeTimer - dt);
     if (this.superBatteryTimer > 0) this.superBatteryTimer = Math.max(0, this.superBatteryTimer - dt);
     if (this.timeStopTimer > 0) this.timeStopTimer = Math.max(0, this.timeStopTimer - dt);
+    if (this.activeCombo) {
+      this.activeCombo.timer -= dt;
+      if (this.activeCombo.timer <= 0) this.activeCombo = null;
+    }
     this.player.ebikeTimer = this.ebikeTimer;
+    this.player.comboId = this.activeCombo?.id || "";
     for (let i = 0; i < this.statusEffects.length; i++) this.statusEffects[i].timer -= dt;
     compactInPlace(this.statusEffects, (ef) => ef.timer > 0);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 30);
@@ -1285,17 +1299,37 @@ export class SurvivorEngine {
       this.spawnRelicNearPlayer(420 + Math.random() * 140);
     }
 
-    // 定期在街区刷新趣味街机道具（二手电瓶车 / 超载充电宝 / 时停遥控器 / 假红包诱饵！）
+    // 定期在街区刷新趣味街机道具 & 【双道具融合补给箱】（方便主动触发 6 大道具组合技！）
     this.streetItemTimer -= dt;
     if (this.streetItemTimer <= 0) {
-      this.streetItemTimer = 34;
-      const existingSpecial = this.pickups.filter((pk) => pk.kind === "ebike" || pk.kind === "superbattery" || pk.kind === "timestop" || pk.kind === "fakepacket").length;
-      if (existingSpecial < 2) {
-        const pool = ["ebike", "superbattery", "timestop", "fakepacket"];
-        const kind = pool[Math.floor(Math.random() * pool.length)];
+      this.streetItemTimer = 26;
+      const existingSpecial = this.pickups.filter((pk) => pk.kind === "ebike" || pk.kind === "superbattery" || pk.kind === "timestop" || pk.kind === "fakepacket" || pk.kind === "combo_box").length;
+      if (existingSpecial < 3) {
         const ang = Math.random() * Math.PI * 2;
-        const d = 290 + Math.random() * 130;
-        this.pickups.push({ x: this.player.x + Math.cos(ang) * d, y: this.player.y + Math.sin(ang) * d, kind, bob: Math.random() * 6 });
+        const d = 270 + Math.random() * 130;
+        if (Math.random() < 0.45) {
+          this.pickups.push({ x: this.player.x + Math.cos(ang) * d, y: this.player.y + Math.sin(ang) * d, kind: "combo_box", bob: Math.random() * 6 });
+        } else {
+          const pool = ["ebike", "superbattery", "timestop", "fakepacket"];
+          const kind = pool[Math.floor(Math.random() * pool.length)];
+          this.pickups.push({ x: this.player.x + Math.cos(ang) * d, y: this.player.y + Math.sin(ang) * d, kind, bob: Math.random() * 6 });
+        }
+      }
+    }
+
+    // 定期空降抽象精英【紫薯精·灭霸】（打响指公平随机消灭一半生命！）
+    this.thanosSpawnTimer -= dt;
+    if (this.thanosSpawnTimer <= 0) {
+      this.thanosSpawnTimer = this.endlessMode ? 55 : 85;
+      const thanosAlive = this.enemies.some((e) => !e.dead && e.kind === "meme_thanos");
+      if (!thanosAlive) {
+        const a = Math.random() * Math.PI * 2;
+        const th = this.spawnEnemy("meme_thanos", this.player.x + Math.cos(a) * 380, this.player.y + Math.sin(a) * 380, 1.0, true);
+        if (th) {
+          sound.playBossWarn();
+          this.addSpeechBubble(th, ENEMY_ROAST_LINES.thanos[0], "rgba(32, 12, 48, 0.94)", "#c878ff", 3.6);
+          this.cb.onToast?.("🟣 抽象精英【紫薯精·灭霸】空降！", "高举无限手套准备打响指！躲开他的紫金响指圈——响指还会顺手消灭一半小怪！", 4.6);
+        }
       }
     }
   }
@@ -1310,34 +1344,41 @@ export class SurvivorEngine {
       if (r < 0.76) return "classmate";
       return "cos_coser";
     }
-    if (t < 85) return r < 0.42 ? "colleague_m" : r < 0.78 ? "colleague_f" : "classmate";
+    if (t < 85) {
+      if (r < 0.14) return "meme_naiwa";
+      return r < 0.48 ? "colleague_m" : r < 0.80 ? "colleague_f" : "classmate";
+    }
     if (t < 190) {
-      if (r < 0.11) return "mech_reflector";
-      if (r < 0.28) return "cos_photog";
-      if (r < 0.55) return "colleague_f";
-      if (r < 0.78) return "classmate";
+      if (r < 0.11) return "meme_naiwa";
+      if (r < 0.21) return "meme_mjspider";
+      if (r < 0.31) return "mech_reflector";
+      if (r < 0.46) return "cos_photog";
+      if (r < 0.68) return "colleague_f";
+      if (r < 0.85) return "classmate";
       return "creditor";
     }
     if (t < 330 && !this.endlessMode) {
-      if (r < 0.08) return "mech_reflector";
-      if (r < 0.16) return "mech_vampire";
-      if (r < 0.23) return "mech_warden";
-      if (r < 0.30) return "mech_splitter";
-      if (r < 0.46) return "cos_photog";
-      if (r < 0.62) return "cos_coser";
-      if (r < 0.76) return "creditor";
-      if (r < 0.89) return "exfriend";
+      if (r < 0.09) return "meme_naiwa";
+      if (r < 0.18) return "meme_mjspider";
+      if (r < 0.25) return "mech_reflector";
+      if (r < 0.32) return "mech_vampire";
+      if (r < 0.38) return "mech_warden";
+      if (r < 0.44) return "mech_splitter";
+      if (r < 0.58) return "cos_photog";
+      if (r < 0.72) return "cos_coser";
+      if (r < 0.84) return "creditor";
       return "bestie";
     }
-    // 后期 & 无尽：60%+ 爽快割草群怪 + 35% 机制怪混编，既能割草又能打机制博弈！
-    if (r < 0.09) return "mech_reflector";
-    if (r < 0.18) return "mech_vampire";
-    if (r < 0.27) return "mech_splitter";
-    if (r < 0.35) return "mech_warden";
-    if (r < 0.52) return "cos_coser";
-    if (r < 0.68) return "creditor";
-    if (r < 0.80) return "bestie";
-    if (r < 0.90) return "cos_vendor";
+    // 后期 & 无尽：爽快割草群怪 + 抽象梗三巨头 + 机制怪混编！
+    if (r < 0.08) return "meme_naiwa";
+    if (r < 0.16) return "meme_mjspider";
+    if (r < 0.24) return "mech_reflector";
+    if (r < 0.32) return "mech_vampire";
+    if (r < 0.40) return "mech_splitter";
+    if (r < 0.47) return "mech_warden";
+    if (r < 0.62) return "cos_coser";
+    if (r < 0.76) return "creditor";
+    if (r < 0.88) return "bestie";
     return "guard";
   }
 
@@ -1376,6 +1417,9 @@ export class SurvivorEngine {
       reflectShootCd: 0,
       vampireHealCd: 1.1,
       wardenCd: 3.4 + Math.random() * 2.4,
+      naiwaLaughCd: 3.8 + Math.random() * 2.5,
+      thanosSnapCd: 4.5,
+      thanosSnapPrep: 0,
       x,
       y,
       vx: 0,
@@ -1605,15 +1649,39 @@ export class SurvivorEngine {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // 骑乘龙哥二手电瓶车飙车碾压伤害！
+    // 骑乘龙哥二手电瓶车飙车碾压伤害 & 3大电驴融合组合技！
     if (this.ebikeTimer > 0 && !p.dead) {
+      const cid = this.activeCombo?.id || "";
       this.ebikeRamCd -= dt;
-      if (Math.random() < 0.35) this.spawnParticles(p.x - p.facing * 18, p.y - 4, "#ffe066", 1, 90);
+      const trailCol = cid === "ice_ebike" ? "#9ce6ff" : cid === "thunder_ebike" ? "#72f0ff" : cid === "bomb_ebike" ? "#ff6884" : "#ffe066";
+      if (Math.random() < 0.4) this.spawnParticles(p.x - p.facing * 18, p.y - 4, trailCol, 1, 95);
       if (this.ebikeRamCd <= 0) {
         this.ebikeRamCd = 0.16;
-        const ramDmg = Math.round(92 * st.dmgMult * (1 + p.level * 0.06));
+        const comboMult = cid === "ice_ebike" ? 2.8 : cid === "thunder_ebike" ? 2.0 : 1.0;
+        const ramDmg = Math.round(92 * comboMult * st.dmgMult * (1 + p.level * 0.06));
         const wid = Object.keys(this.weapons)[0] || "blade";
-        this.damageInCircle(p.x, p.y - 16, 56, ramDmg, wid, 380, 0.24);
+        this.damageInCircle(p.x, p.y - 16, cid === "ice_ebike" ? 68 : 56, ramDmg, wid, 380, 0.22, (e) => {
+          if (cid === "ice_ebike" && !e.isBoss) e.stunTimer = Math.max(e.stunTimer, 0.9);
+        });
+      }
+      if (this.activeCombo) {
+        this.activeCombo.tickCd -= dt;
+        if (cid === "thunder_ebike" && this.activeCombo.tickCd <= 0) {
+          this.activeCombo.tickCd = 0.35;
+          const tgts = this.findNearestEnemies(p.x, p.y, 2);
+          const wid = Object.keys(this.weapons)[0] || "blade";
+          for (let i = 0; i < tgts.length; i++) {
+            const t = tgts[i];
+            if (this.lightnings.length < 8) {
+              this.lightnings.push({ x: t.x, y: t.y, r: 26, life: 0.2, maxLife: 0.2, evolved: true });
+            }
+            this.damageInCircle(t.x, t.y, 68, Math.round(140 * st.dmgMult), wid, 90, 0);
+          }
+          if (tgts.length > 0) sound.playThunder();
+        } else if (cid === "bomb_ebike" && this.activeCombo.tickCd <= 0 && this.lureBombs.length < 4) {
+          this.activeCombo.tickCd = 1.6;
+          this.lureBombs.push({ x: p.x - p.facing * 24, y: p.y, life: 2.2, maxLife: 2.2, pullR: 260, blastR: 145, mode: "normal" });
+        }
       }
     }
 
@@ -2082,6 +2150,13 @@ export class SurvivorEngine {
         const spd = 235 * spdBoost;
         this.pushEnemyProj({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8.5, dmg: Math.round(e.dmg * dmgBoost), kind: "alert", sprite: "proj_alert", life: 2.7 });
       }
+    } else if (pat === "lunchbox3") {
+      // MJ 胖子蜘蛛侠：抛出 3 盒「78元不烧心盒饭」扇形弹幕！
+      for (let i = 0; i < 3; i++) {
+        const a = baseA + (i - 1) * 0.24;
+        const spd = 235 * spdBoost;
+        this.pushEnemyProj({ x: e.x, y: e.y - 22, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 8.5, dmg: Math.round(e.dmg * dmgBoost), kind: "flash", sprite: "proj_flash", life: 2.6 });
+      }
     } else {
       const shots = barrage || e.isElite ? 2 : 1;
       for (let i = 0; i < shots; i++) {
@@ -2201,6 +2276,58 @@ export class SurvivorEngine {
             life: 3.6,
             maxLife: 3.6,
           });
+        }
+      } else if (e.mechanic === "naiwa" && d < 280) {
+        // 抽象奶蛙：周期捧腹狂笑释放精神狂笑波！
+        e.naiwaLaughCd -= dt;
+        if (e.naiwaLaughCd <= 0) {
+          e.naiwaLaughCd = 5.2;
+          if (this.flashRings.length < 6) {
+            this.flashRings.push({ x: e.x, y: e.y - 16, r: 78, evolved: true, life: 0.3, maxLife: 0.3 });
+          }
+          if (d < 92) this.damagePlayer(Math.round(e.dmg * 0.85));
+          if (this.time - this._lastRoastAt > 2.2) {
+            this._lastRoastAt = this.time;
+            this.addSpeechBubble(e, "奶蛙：哟齁齁齁！", "rgba(44, 38, 12, 0.94)", "#ffe066", 2.2);
+          }
+        }
+      } else if (e.mechanic === "thanos") {
+        // 紫薯精灭霸：高举无限手套打响指（公平随机消灭周围一半小怪变经验，但龙哥在圈内也会吃重伤！）
+        if (e.thanosSnapPrep > 0) {
+          e.thanosSnapPrep -= dt;
+          if (e.thanosSnapPrep <= 0) {
+            sound.playSnap();
+            this.shake = Math.max(this.shake, 8);
+            this.thanosSnapRings.push({ x: e.x, y: e.y - 20, r: 220, life: 0.38, maxLife: 0.38 });
+            const baseA = Math.atan2(dy, dx);
+            for (let k = 0; k < 6; k++) {
+              const a = baseA + (k / 6) * Math.PI * 2;
+              this.pushEnemyProj({
+                x: e.x, y: e.y - 26,
+                vx: Math.cos(a) * 265, vy: Math.sin(a) * 265,
+                r: 9, dmg: e.dmg, kind: "star", sprite: "proj_star", eliteBullet: true, life: 2.8,
+              });
+            }
+            if (distToPlayer <= 220 && p.dashTimer <= 0) {
+              this.damagePlayer(Math.round(e.dmg * 1.25), true);
+            }
+            // 绝对公平响指：随机消灭周围 260px 内一半普通非 Boss 小怪，直接爆经验钞票！
+            let snappedCount = 0;
+            this.forEachEnemyInRadius(e.x, e.y, 260, (m) => {
+              if (m !== e && !m.isBoss && !m.namedElite && Math.random() < 0.5) {
+                snappedCount++;
+                this.killEnemy(m);
+              }
+            });
+            this.addSpeechBubble(e, snappedCount > 0 ? `紫薯精灭霸：响指！公平消灭 ${snappedCount} 只怪！` : "紫薯精灭霸：吃我一个响指！", "rgba(32, 12, 48, 0.95)", "#c878ff", 2.8);
+          }
+          continue;
+        }
+        e.thanosSnapCd -= dt;
+        if (e.thanosSnapCd <= 0 && distToPlayer < 360) {
+          e.thanosSnapCd = 7.5;
+          e.thanosSnapPrep = 1.4;
+          continue;
         }
       }
 
@@ -2736,27 +2863,104 @@ export class SurvivorEngine {
     }
     compactInPlace(this.hongxiaSlashes, (hs) => (hs.warn > 0 && (!hs.owner || !hs.owner.dead)) || hs.active > 0);
 
-    // 假红包诱饵炸弹倒计时与聚怪爆破！
+    // 假红包诱饵炸弹倒计时与聚怪爆破（支持电磁/冰封组合技强化形态！）
     for (let i = this.lureBombs.length - 1; i >= 0; i--) {
       const lb = this.lureBombs[i];
       lb.life -= dt;
+      if (lb.mode === "emp") {
+        lb.zapCd = (lb.zapCd || 0) - dt;
+        if (lb.zapCd <= 0) {
+          lb.zapCd = 0.4;
+          const st = this._st || this.getStats();
+          const wid = Object.keys(this.weapons)[0] || "blade";
+          this.damageInCircle(lb.x, lb.y, 130, Math.round(75 * st.dmgMult), wid, 0, 0);
+        }
+      }
       if (lb.life <= 0) {
         const st = this._st || this.getStats();
-        const blastDmg = Math.round(280 * st.dmgMult * (1 + this.player.level * 0.08));
+        const modeMult = lb.mode === "emp" ? 3.0 : lb.mode === "freeze" ? 2.6 : 1.0;
+        const blastDmg = Math.round(280 * modeMult * st.dmgMult * (1 + this.player.level * 0.08));
         const wid = Object.keys(this.weapons)[0] || "blade";
         sound.playBomb();
         this.shake = Math.max(this.shake, 9);
-        this.spawnParticles(lb.x, lb.y - 12, "#ff4458", 14, 240);
+        this.spawnParticles(lb.x, lb.y - 12, lb.mode === "freeze" ? "#82e8ff" : "#ff4458", 14, 240);
         this.spawnParticles(lb.x, lb.y - 12, "#ffe066", 10, 220);
         this.damageInCircle(lb.x, lb.y, lb.blastR, blastDmg, wid, 260, 0);
-        for (let g = 0; g < 3; g++) {
-          const a = (g / 3) * Math.PI * 2;
-          this.gems.push({ x: lb.x + Math.cos(a) * 24, y: lb.y + Math.sin(a) * 24, xp: 28, tier: 1, magnetized: false });
+        const dropCount = lb.mode === "freeze" ? 6 : 3;
+        for (let g = 0; g < dropCount; g++) {
+          const a = (g / dropCount) * Math.PI * 2;
+          this.gems.push({ x: lb.x + Math.cos(a) * 28, y: lb.y + Math.sin(a) * 28, xp: lb.mode === "freeze" ? 42 : 28, tier: lb.mode === "freeze" ? 2 : 1, magnetized: lb.mode === "emp" });
         }
-        this.addFloatText(lb.x, lb.y - 42, "🧧 假红包爆破！", "#ffe066", true);
+        if (lb.mode === "emp") {
+          this.gems.forEach((g) => (g.magnetized = true));
+          sound.playMagnet();
+        }
+        this.addFloatText(lb.x, lb.y - 42, lb.mode === "emp" ? "🧲 电磁核爆+全屏吸金！" : lb.mode === "freeze" ? "💎 冰晶假红包核爆！" : "🧧 假红包爆破！", "#ffe066", true);
         this.lureBombs.splice(i, 1);
       }
     }
+    for (let i = 0; i < this.thanosSnapRings.length; i++) this.thanosSnapRings[i].life -= dt;
+    compactInPlace(this.thanosSnapRings, (sr) => sr.life > 0);
+  }
+
+  // 检查并触发 6 大街机道具两两融合组合技！
+  tryTriggerItemCombo(newKind) {
+    const candidates = [];
+    if (this.ebikeTimer > 0 && newKind !== "ebike") candidates.push("ebike");
+    if (this.superBatteryTimer > 0 && newKind !== "superbattery") candidates.push("superbattery");
+    if (this.timeStopTimer > 0 && newKind !== "timestop") candidates.push("timestop");
+    if (this.lureBombs.length > 0 && newKind !== "fakepacket") candidates.push("fakepacket");
+    if (this.lastStreetItem && this.lastStreetItem.kind !== newKind && this.time - this.lastStreetItem.at <= 6.5) {
+      if (!candidates.includes(this.lastStreetItem.kind)) candidates.push(this.lastStreetItem.kind);
+    }
+    this.lastStreetItem = { kind: newKind, at: this.time };
+    if (candidates.length === 0) return null;
+
+    const partner = candidates[0];
+    const combo = ITEM_COMBOS.find((c) => c.pair.includes(newKind) && c.pair.includes(partner));
+    if (!combo) return null;
+
+    this.activeCombo = { id: combo.id, name: combo.name, color: combo.color, timer: combo.dur, maxTimer: combo.dur, tickCd: 0.2 };
+    this.player.comboId = combo.id;
+    sound.playCombo();
+    this.flashAlpha = 0.2;
+
+    if (combo.id === "thunder_ebike") {
+      this.ebikeTimer = Math.max(this.ebikeTimer, combo.dur);
+      this.superBatteryTimer = Math.max(this.superBatteryTimer, combo.dur);
+    } else if (combo.id === "ice_ebike") {
+      this.ebikeTimer = Math.max(this.ebikeTimer, combo.dur);
+      this.timeStopTimer = Math.max(this.timeStopTimer + 3.0, 6.5);
+    } else if (combo.id === "bomb_ebike") {
+      this.ebikeTimer = Math.max(this.ebikeTimer, combo.dur);
+    } else if (combo.id === "quantum_stop") {
+      this.timeStopTimer = Math.max(this.timeStopTimer + 2.5, combo.dur);
+      this.superBatteryTimer = Math.max(this.superBatteryTimer, combo.dur);
+    } else if (combo.id === "emp_packet") {
+      const targetLure = this.lureBombs[this.lureBombs.length - 1];
+      if (targetLure) {
+        targetLure.mode = "emp";
+        targetLure.pullR = 480;
+        targetLure.blastR = 230;
+        targetLure.life = Math.max(targetLure.life, 3.0);
+      } else {
+        this.lureBombs.push({ x: this.player.x, y: this.player.y, life: 3.2, maxLife: 3.2, pullR: 480, blastR: 230, mode: "emp" });
+      }
+    } else if (combo.id === "freeze_packet") {
+      this.timeStopTimer = Math.max(this.timeStopTimer, 5.0);
+      const targetLure = this.lureBombs[this.lureBombs.length - 1];
+      if (targetLure) {
+        targetLure.mode = "freeze";
+        targetLure.blastR = 225;
+        targetLure.life = Math.max(targetLure.life, 3.4);
+      } else {
+        this.lureBombs.push({ x: this.player.x, y: this.player.y, life: 3.4, maxLife: 3.4, pullR: 380, blastR: 225, mode: "freeze" });
+      }
+    }
+
+    this.addFloatText(this.player.x, this.player.y - 76, `⚡ 组合技：${combo.name}！`, combo.color, true);
+    this.cb.onToast?.(`⚡ 道具融合组合技触发：【${combo.name}】！`, combo.desc, 4.6);
+    return combo;
   }
 
   updateGemsAndPickups(dt) {
@@ -2813,31 +3017,48 @@ export class SurvivorEngine {
           p.coins += gold;
           sound.playGem();
           this.addFloatText(p.x, p.y - 54, `+${gold} 昧心钱`, "#ffe066", true);
+        } else if (pk.kind === "combo_box") {
+          sound.playChestOpen(false);
+          const pool = ["ebike", "superbattery", "timestop", "fakepacket"];
+          const aIdx = Math.floor(Math.random() * pool.length);
+          const bIdx = (aIdx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+          this.pickups.push({ x: pk.x - 48, y: pk.y, kind: pool[aIdx], bob: 0 });
+          this.pickups.push({ x: pk.x + 48, y: pk.y, kind: pool[bIdx], bob: 2 });
+          this.spawnParticles(pk.x, pk.y - 12, "#ffe066", 12, 200);
+          this.addFloatText(p.x, p.y - 62, "🎁 爆出双道具！连捡触发组合技！", "#ffe066", true);
         } else if (pk.kind === "ebike") {
           this.ebikeTimer = 8.5;
           this.ebikeRamCd = 0;
           this.player.ebikeTimer = 8.5;
           sound.playHorn();
           this.setMood("smug", 2.5);
-          this.addSpeechBubble(p, "龙哥：滴滴！二手电瓶车全速飙车，撞飞这帮讨债的！", "rgba(24, 26, 42, 0.94)", "#ffe066", 3.4);
-          this.addFloatText(p.x, p.y - 62, "🛵 骑上二手电瓶车！飙车碾压 8.5s!", "#ffe066", true);
-          this.cb.onToast?.("🛵 龙哥骑上了【无牌二手电瓶车】！", "8.5秒内移速 +65%、免疫减速、减伤 50%，直接把讨债怪撞飞碾压！", 3.6);
+          if (!this.tryTriggerItemCombo("ebike")) {
+            this.addSpeechBubble(p, "龙哥：滴滴！二手电瓶车全速飙车，撞飞这帮讨债的！", "rgba(24, 26, 42, 0.94)", "#ffe066", 3.4);
+            this.addFloatText(p.x, p.y - 62, "🛵 骑上二手电瓶车！飙车碾压 8.5s!", "#ffe066", true);
+            this.cb.onToast?.("🛵 龙哥骑上了【无牌二手电瓶车】！", "8.5秒内移速 +65%、免疫减速、减伤 50%！再捡一件其他道具可触发融合组合技！", 3.6);
+          }
         } else if (pk.kind === "superbattery") {
           this.superBatteryTimer = 10.0;
           sound.playOverclock();
-          this.addFloatText(p.x, p.y - 62, "🔋 白嫖超载充电宝：攻速狂飙 10s!", "#72f0ff", true);
-          this.cb.onToast?.("🔋 拾取【超载共享充电宝】！", "10秒内全武器攻速极速超频（冷却 -45%、弹速 +25%）！", 3.4);
+          if (!this.tryTriggerItemCombo("superbattery")) {
+            this.addFloatText(p.x, p.y - 62, "🔋 白嫖超载充电宝：攻速狂飙 10s!", "#72f0ff", true);
+            this.cb.onToast?.("🔋 拾取【超载共享充电宝】！", "10秒内全武器冷却 -45%！连捡电瓶车/时停/假红包可触发融合组合技！", 3.4);
+          }
         } else if (pk.kind === "timestop") {
           this.timeStopTimer = 5.5;
           sound.playTimeStop();
           this.flashAlpha = 0.16;
-          this.addFloatText(p.x, p.y - 62, "❄️ 撤回控评时停 5.5s!", "#9ce6ff", true);
-          this.cb.onToast?.("❄️ 触发【撤回控评时停遥控器】！", "5.5秒内冻结全场非 Boss 怪与普通敌弹，趁机收割或穿弹！", 3.4);
+          if (!this.tryTriggerItemCombo("timestop")) {
+            this.addFloatText(p.x, p.y - 62, "❄️ 撤回控评时停 5.5s!", "#9ce6ff", true);
+            this.cb.onToast?.("❄️ 触发【撤回控评时停遥控器】！", "5.5秒冻结全场非 Boss 怪与普通敌弹！再捡其他道具可融合升级！", 3.4);
+          }
         } else if (pk.kind === "fakepacket") {
           sound.playRelic();
-          this.lureBombs.push({ x: p.x, y: p.y, life: 3.4, maxLife: 3.4, pullR: 340, blastR: 165 });
-          this.addFloatText(p.x, p.y - 62, "🧧 丢出假红包诱饵！吸引怪群自爆!", "#ff8599", true);
-          this.cb.onToast?.("🧧 抛出【百元假红包诱饵】！", "吸引周围小怪疯狂抢红包聚堆，3.4 秒后轰然爆破！", 3.4);
+          this.lureBombs.push({ x: p.x, y: p.y, life: 3.4, maxLife: 3.4, pullR: 340, blastR: 165, mode: "normal" });
+          if (!this.tryTriggerItemCombo("fakepacket")) {
+            this.addFloatText(p.x, p.y - 62, "🧧 丢出假红包诱饵！吸引怪群自爆!", "#ff8599", true);
+            this.cb.onToast?.("🧧 抛出【百元假红包诱饵】！", "吸引周围小怪疯狂抢红包聚堆，3.4 秒后爆破！", 3.4);
+          }
         } else if (pk.kind === "snack") {
           if (this.followers.length < 3) {
             this.recruitedEver = true;
@@ -2912,6 +3133,9 @@ export class SurvivorEngine {
     if (this.player.bleedTimer > 0 || this.player.bleedSlowTimer > 0) {
       const t = Math.max(this.player.bleedTimer, this.player.bleedSlowTimer);
       activeStatuses.push({ label: `🩸 流血+减速 ${t.toFixed(1)}s`, positive: false });
+    }
+    if (this.activeCombo) {
+      activeStatuses.push({ label: `${this.activeCombo.name} ${this.activeCombo.timer.toFixed(1)}s`, positive: true });
     }
     if (this.ebikeTimer > 0) {
       activeStatuses.push({ label: `🛵 电瓶车飙车 ${this.ebikeTimer.toFixed(1)}s`, positive: true });
@@ -3011,6 +3235,7 @@ export class SurvivorEngine {
       ctx.translate(pk.x, by);
       const ik =
         pk.kind === "chest" ? "drop_chest" :
+        pk.kind === "combo_box" ? "item_combo_box" :
         pk.kind === "ebike" ? "item_ebike" :
         pk.kind === "superbattery" ? "item_superbattery" :
         pk.kind === "timestop" ? "item_timestop" :
@@ -3020,22 +3245,22 @@ export class SurvivorEngine {
         pk.kind === "bomb" ? "item_bomb" :
         pk.kind === "snack" ? "item_snack" : "drop_cash_gold";
       const img = assets.get(ik);
-      const isSpecialItem = pk.kind === "ebike" || pk.kind === "superbattery" || pk.kind === "timestop" || pk.kind === "fakepacket";
+      const isSpecialItem = pk.kind === "combo_box" || pk.kind === "ebike" || pk.kind === "superbattery" || pk.kind === "timestop" || pk.kind === "fakepacket";
       if (pk.kind === "chest" || isSpecialItem) {
-        ctx.strokeStyle = pk.kind === "chest" ? "rgba(255, 224, 90, 0.72)" : pk.kind === "ebike" ? "#ffe066" : pk.kind === "timestop" ? "#82e8ff" : pk.kind === "superbattery" ? "#5ef2a8" : "#ff6884";
+        ctx.strokeStyle = pk.kind === "chest" || pk.kind === "combo_box" ? "rgba(255, 224, 90, 0.78)" : pk.kind === "ebike" ? "#ffe066" : pk.kind === "timestop" ? "#82e8ff" : pk.kind === "superbattery" ? "#5ef2a8" : "#ff6884";
         ctx.lineWidth = 1.8;
         ctx.beginPath(); ctx.arc(0, 0, 22 + Math.sin(pk.bob) * 2.5, 0, Math.PI * 2); ctx.stroke();
       }
       if (img) {
         ctx.imageSmoothingEnabled = false;
-        const sz = pk.kind === "chest" ? 36 : pk.kind === "ebike" ? 40 : isSpecialItem ? 32 : 26;
+        const sz = pk.kind === "chest" || pk.kind === "combo_box" ? 38 : pk.kind === "ebike" ? 40 : isSpecialItem ? 32 : 26;
         ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
       }
       if (pk.kind === "chest" || isSpecialItem) {
-        ctx.fillStyle = pk.kind === "chest" ? "#fff5be" : pk.kind === "ebike" ? "#ffe066" : pk.kind === "timestop" ? "#9ce6ff" : pk.kind === "superbattery" ? "#72f5b4" : "#ff94a8";
+        ctx.fillStyle = pk.kind === "chest" || pk.kind === "combo_box" ? "#fff5be" : pk.kind === "ebike" ? "#ffe066" : pk.kind === "timestop" ? "#9ce6ff" : pk.kind === "superbattery" ? "#72f5b4" : "#ff94a8";
         ctx.font = "bold 11px Microsoft YaHei, sans-serif";
         ctx.textAlign = "center";
-        const lbl = pk.kind === "chest" ? "★ 超武宝箱" : pk.kind === "ebike" ? "🛵 二手电瓶车" : pk.kind === "superbattery" ? "🔋 超载充电宝" : pk.kind === "timestop" ? "❄️ 时停遥控器" : "🧧 假红包诱饵";
+        const lbl = pk.kind === "chest" ? "★ 超武宝箱" : pk.kind === "combo_box" ? "🎁 双道具融合箱" : pk.kind === "ebike" ? "🛵 二手电瓶车" : pk.kind === "superbattery" ? "🔋 超载充电宝" : pk.kind === "timestop" ? "❄️ 时停遥控器" : "🧧 假红包诱饵";
         ctx.fillText(lbl, 0, -24);
       }
       ctx.restore();
@@ -3297,6 +3522,18 @@ export class SurvivorEngine {
       ctx.restore();
     }
 
+    // 灭霸响指爆发紫金细环
+    for (let i = 0; i < this.thanosSnapRings.length; i++) {
+      const sr = this.thanosSnapRings[i];
+      const prog = 1 - sr.life / sr.maxLife;
+      ctx.save();
+      ctx.globalAlpha = clamp(1 - prog, 0, 1) * 0.78;
+      ctx.strokeStyle = "#d282ff";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(sr.x, sr.y, sr.r * (0.4 + 0.6 * prog), 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+
     // 9. 粒子与伤害飘字
     for (const pt of this.particles) {
       ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
@@ -3353,8 +3590,8 @@ export class SurvivorEngine {
     }
     const chest = this.pickups.find((pk) => pk.kind === "chest");
     if (chest) this.drawOffscreenIndicator(ctx, chest, "#ffe066", "宝箱", W, H, camX, camY);
-    const spItem = this.pickups.find((pk) => pk.kind === "ebike" || pk.kind === "superbattery" || pk.kind === "timestop" || pk.kind === "fakepacket");
-    if (spItem) this.drawOffscreenIndicator(ctx, spItem, "#ffbe5c", spItem.kind === "ebike" ? "电驴" : "道具", W, H, camX, camY);
+    const spItem = this.pickups.find((pk) => pk.kind === "combo_box" || pk.kind === "ebike" || pk.kind === "superbattery" || pk.kind === "timestop" || pk.kind === "fakepacket");
+    if (spItem) this.drawOffscreenIndicator(ctx, spItem, "#ffbe5c", spItem.kind === "combo_box" ? "融合箱" : spItem.kind === "ebike" ? "电驴" : "道具", W, H, camX, camY);
     if (this.npcs[0]) this.drawOffscreenIndicator(ctx, this.npcs[0], "#5ef2a8", "小弟", W, H, camX, camY);
     if (this.relics[0]) this.drawOffscreenIndicator(ctx, this.relics[0], this.relics[0].color, "奇遇", W, H, camX, camY);
 
@@ -3390,6 +3627,23 @@ export class SurvivorEngine {
       ctx.moveTo(e.x, e.y - 24);
       ctx.lineTo(e.x + e.slamDirX * 320, e.y - 24 + e.slamDirY * 320);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    if (e.thanosSnapPrep > 0) {
+      ctx.save();
+      const prog = 1 - e.thanosSnapPrep / 1.4;
+      ctx.fillStyle = `rgba(176, 82, 255, ${0.08 + prog * 0.14})`;
+      ctx.beginPath(); ctx.arc(e.x, e.y - 20, 220, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#ffe066";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([9, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#ffe066";
+      ctx.font = "bold 11px Microsoft YaHei, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`🫰 响指蓄力 ${e.thanosSnapPrep.toFixed(1)}s`, e.x, e.y - 88);
       ctx.restore();
     }
 

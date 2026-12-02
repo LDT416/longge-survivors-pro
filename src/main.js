@@ -31,6 +31,7 @@ import {
   CHARACTER_SKINS,
   ENDINGS,
   ENDLESS_MODIFIERS,
+  ITEM_COMBOS,
   META_UPGRADES,
   PASSIVES,
   SATIRE_CHARACTER_LORE,
@@ -346,6 +347,37 @@ function renderCodex() {
             <div style="font-weight:900;color:#ffe7b8;font-size:13.5px;">${w.name} → ${w.evoName}</div>
             <div style="font-size:11.5px;color:#7ee8ff;">搭档被动：${ps.name}</div>
             <div style="font-size:11.5px;color:#cfd6eb;line-height:1.45;">${w.evoDesc}</div>
+          </div>`;
+      }).join("")
+    }</div>`;
+  } else if (codexTab === "combos") {
+    const ITEM_META = {
+      ebike: { icon: "item_ebike", name: "二手电瓶车" },
+      superbattery: { icon: "item_superbattery", name: "超载充电宝" },
+      timestop: { icon: "item_timestop", name: "时停遥控器" },
+      fakepacket: { icon: "item_fakepacket", name: "假红包诱饵" },
+    };
+    const tipBanner = `
+      <div style="margin-bottom:10px;padding:10px 12px;border:1px solid #4d5a8a;border-radius:6px;background:rgba(20,25,44,0.85);display:flex;align-items:center;gap:10px;font-size:12px;color:#d6e2ff;line-height:1.5;">
+        ${iconImgTag("item_combo_box", "px-icon", "双道具融合箱")}
+        <div><strong style="color:#ffe082;">融合触发法则：</strong>地图会定期刷出<strong>【双道具融合补给箱】</strong>（一次爆出 2 件不同街机道具）。只要在道具生效期间或 <strong>6.5 秒内</strong>连捡任意 2 件不同街机道具，就会自动融合成专属超级组合技！</div>
+      </div>`;
+    ui.codexBody.innerHTML = tipBanner + `<div class="codex-grid">${
+      ITEM_COMBOS.map((c) => {
+        const a = ITEM_META[c.pair[0]];
+        const b = ITEM_META[c.pair[1]];
+        return `
+          <div class="codex-card" style="border-color:${c.color}66;">
+            <div class="codex-icons-row">
+              ${iconImgTag(a.icon, "px-icon", a.name)}
+              <span>+</span>
+              ${iconImgTag(b.icon, "px-icon", b.name)}
+              <span>→</span>
+              ${iconImgTag("item_combo_box", "px-icon", c.name)}
+            </div>
+            <div style="font-weight:900;color:${c.color};font-size:13.5px;">${c.name}</div>
+            <div style="font-size:11.5px;color:#ffe082;">配方：${a.name} + ${b.name} · 持续 ${c.dur}s</div>
+            <div style="font-size:11.5px;color:#cfd6eb;line-height:1.45;">${c.desc}</div>
           </div>`;
       }).join("")
     }</div>`;
