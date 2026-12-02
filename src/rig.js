@@ -52,8 +52,30 @@ export function drawLonggeSurvivor(ctx, p) {
   }
 
   const cyc = t * 15.5;
-  const bob = moving ? Math.abs(Math.sin(cyc)) * -3.5 : Math.sin(t * 4) * 1.4;
+  const ridingEbike = (p.ebikeTimer ?? 0) > 0;
+  const bob = ridingEbike ? Math.sin(t * 28) * 1.4 : moving ? Math.abs(Math.sin(cyc)) * -3.5 : Math.sin(t * 4) * 1.4;
   ctx.translate(0, bob);
+
+  // 骑乘龙哥二手电瓶车时：在脚下绘制车灯微光与酷炫小电驴像素贴图，并把龙哥抬高坐上车座！
+  const ebikeImg = ridingEbike ? assets.get("item_ebike") : null;
+  if (ridingEbike) {
+    ctx.save();
+    // 车头淡黄微光束（极简轻量不晃眼）
+    ctx.fillStyle = "rgba(255, 236, 138, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(22, -18);
+    ctx.lineTo(78, -32);
+    ctx.lineTo(78, -2);
+    ctx.closePath();
+    ctx.fill();
+    if (ebikeImg) {
+      const eh = 50;
+      const ew = (ebikeImg.width / ebikeImg.height) * eh;
+      ctx.drawImage(ebikeImg, -ew / 2 + 4, -eh + 8, ew, eh);
+    }
+    ctx.restore();
+    ctx.translate(0, -14);
+  }
   if (dashing) {
     ctx.translate(0, -26);
     ctx.rotate((1 - (p.dashTimer / 0.28)) * Math.PI * 2);

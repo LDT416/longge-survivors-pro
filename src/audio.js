@@ -143,6 +143,25 @@ class SurvivorAudio {
     );
   }
 
+  playHorn() {
+    // 接地气小电驴双按喇叭“滴滴！”
+    this.tone(460, 0.09, "square", 0.07, 440, 0);
+    this.tone(580, 0.09, "square", 0.055, 560, 0);
+    this.tone(460, 0.13, "square", 0.075, 440, 0.13);
+    this.tone(580, 0.13, "square", 0.06, 560, 0.13);
+  }
+
+  playTimeStop() {
+    this.tone(920, 0.28, "sine", 0.08, 180, 0);
+    this.tone(620, 0.34, "triangle", 0.065, 110, 0.06);
+  }
+
+  playOverclock() {
+    [330, 494, 659, 988, 1318].forEach((f, i) =>
+      this.tone(f, 0.09, "sawtooth", 0.05, f * 1.15, i * 0.04)
+    );
+  }
+
   playHurt() {
     this.noise(0.14, 0.12, 900);
     this.tone(180, 0.16, "sawtooth", 0.085, 68);

@@ -120,6 +120,7 @@ SHEETS_2X2 = [
     ("sheet_qinchuan_huaiwan_relics.png", ["boss_qinchuan_p1.png", "boss_huaiwan_p2.png", "relic_szust_booth.png", "relic_cos_spotlight.png"]),
     ("sheet_enemies_mechanics.png", ["enemy_mech_reflector.png", "enemy_mech_vampire.png", "enemy_mech_splitter.png", "enemy_mech_warden.png"]),
     ("sheet_boss_hongxia_events.png", ["boss_hongxia_p1.png", "boss_hongxia_p2.png", "evt_academic_expose.png", "evt_rant_post.png"]),
+    ("sheet_items_ebike.png", ["item_ebike.png", "item_superbattery.png", "item_timestop.png", "item_fakepacket.png"]),
 ]
 
 SHEETS_2X2_ICONS = [

@@ -69,6 +69,10 @@ export const MANIFEST = {
   boss_hongxia_p2: "./assets/sprites/boss_hongxia_p2.png",
   evt_academic_expose: "./assets/sprites/evt_academic_expose.png",
   evt_rant_post: "./assets/sprites/evt_rant_post.png",
+  item_ebike: "./assets/sprites/item_ebike.png",
+  item_superbattery: "./assets/sprites/item_superbattery.png",
+  item_timestop: "./assets/sprites/item_timestop.png",
+  item_fakepacket: "./assets/sprites/item_fakepacket.png",
 
   // 城市街景障碍物、可击破物件 & 地图奇遇祭坛
   prop_newsstand: "./assets/sprites/prop_newsstand.png",
@@ -204,7 +208,7 @@ class AssetBank {
             const img = new Image();
             img.onload = () => finish(img);
             img.onerror = () => finish(null);
-            img.src = src + "?v=5";
+            img.src = src + "?v=6";
           })
       )
     );

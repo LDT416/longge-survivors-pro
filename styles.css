@@ -500,6 +500,35 @@ html, body {
   color: #fff1c2;
   font-size: 12px;
 }
+.btn-changelog { border-color: #7ee8ff !important; color: #ccf7ff !important; }
+.ver-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  background: #ff3b5c;
+  color: #fff;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+}
+.changelog-panel { max-width: 720px; }
+.changelog-body { display: flex; flex-direction: column; gap: 10px; max-height: 58dvh; overflow-y: auto; text-align: left; padding-right: 4px; }
+.cl-card {
+  background: #141828;
+  border: 1px solid #3c4464;
+  border-radius: 6px;
+  padding: 11px 13px;
+}
+.cl-card.latest {
+  border-color: #ffe066;
+  background: linear-gradient(135deg, rgba(64, 42, 16, 0.55), rgba(20, 24, 42, 0.94));
+}
+.cl-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.cl-ver { font-size: 11px; font-weight: 900; color: #ffe066; background: rgba(255, 224, 102, 0.14); padding: 2px 8px; border-radius: 999px; }
+.cl-date { font-size: 11px; color: #9ba5c2; }
+.cl-title { font-size: 14px; font-weight: 900; color: #fff3d4; margin-bottom: 6px; }
+.cl-list { margin: 0; padding-left: 18px; color: #d5dcf2; font-size: 12px; line-height: 1.6; }
+.cl-list li { margin-bottom: 3px; }
 
 /* 翻滚突围键 */
 .dash-btn {

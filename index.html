@@ -140,6 +140,7 @@
           <button id="btn-open-meta" class="btn-meta">💰 黑心天赋商店 (<span id="title-bank-coins">0</span>)</button>
           <button id="btn-open-board" class="btn-secondary">🌐 全服实时排行榜</button>
           <button id="btn-open-codex" class="btn-ghost">📖 图鉴 &amp; 多结局墙</button>
+          <button id="btn-open-changelog" class="btn-ghost btn-changelog">📋 更新公告 <span id="changelog-ver-badge" class="ver-badge">v2.4.0</span></button>
         </div>
 
         <div id="pk-welcome-banner" class="pk-banner hidden"></div>
@@ -236,6 +237,20 @@
         <div class="board-foot">
           <button id="btn-copy-best-pk" class="btn-secondary">📤 复制我的最高战绩炫耀给好友</button>
           <button id="btn-clear-board" class="btn-ghost danger">清空本机缓存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 版本更新公告 Modal（每次更新后首次打开自动弹出！） -->
+    <div id="changelog-modal" class="modal-overlay hidden">
+      <div class="codex-panel changelog-panel">
+        <div class="modal-top">
+          <h2>📋 版本更新公告 &amp; 更新日志</h2>
+          <button id="btn-close-changelog" class="icon-btn">✕</button>
+        </div>
+        <div id="changelog-body" class="changelog-body"></div>
+        <div style="text-align:center;margin-top:12px;">
+          <button id="btn-ok-changelog" class="btn-primary">✨ 知道了，立刻开玩！</button>
         </div>
       </div>
     </div>

@@ -17,7 +17,7 @@ globalThis.localStorage = {
 };
 
 import { SurvivorEngine } from "../src/engine.js";
-import { BOSS_DEFS, CHARACTER_SKINS, ENDINGS, ENEMY_TYPES, PASSIVES, SATIRE_CHARACTER_LORE, WEAPONS } from "../src/data.js";
+import { APP_VERSION, BOSS_DEFS, CHANGELOG, CHARACTER_SKINS, ENDINGS, ENEMY_TYPES, META_UPGRADES, PASSIVES, SATIRE_CHARACTER_LORE, WEAPONS } from "../src/data.js";
 import {
   addEntryToLeaderboard,
   bankRunCoins,
@@ -27,7 +27,6 @@ import {
   parseChallengeTokens,
   refundAllMeta,
 } from "../src/leaderboard.js";
-import { META_UPGRADES } from "../src/data.js";
 
 const mockCanvas = { width: 1280, height: 720, getContext: () => ({ setTransform() {} }) };
 const events = [];
@@ -268,7 +267,36 @@ if (lateMech.maxHp > 2600) {
 refundAllMeta();
 console.log(`[PASS] Meta PowerUp Shop + Full Revive + Balanced 8:00 Mob HP (${lateMech.maxHp}) verified!`);
 
-// 10. 验证无尽宿命与排行榜分享
+// 10. 验证全新 4 大街机道具（龙哥二手电瓶车、超载充电宝、时停遥控器、假红包诱饵）+ 更新公告数据！
+if (!APP_VERSION || !Array.isArray(CHANGELOG) || CHANGELOG[0].version !== APP_VERSION) {
+  throw new Error("APP_VERSION must match top CHANGELOG entry!");
+}
+engine.startNewRun("default");
+engine.enemies = [];
+engine.pickups = [];
+const baseMove = engine.getStats().moveSpeed;
+const baseCd = engine.getStats().cdMult;
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "ebike", bob: 0 });
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "superbattery", bob: 0 });
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "timestop", bob: 0 });
+engine.pickups.push({ x: engine.player.x, y: engine.player.y, kind: "fakepacket", bob: 0 });
+const dummy = engine.spawnEnemy("colleague_m", engine.player.x + 28, engine.player.y, 1, false);
+tick(0.25);
+if (engine.ebikeTimer <= 0 || engine.getStats().moveSpeed <= baseMove * 1.5) {
+  throw new Error(`E-bike buff failed! timer=${engine.ebikeTimer}, spd=${engine.getStats().moveSpeed}`);
+}
+if (engine.superBatteryTimer <= 0 || engine.getStats().cdMult >= baseCd * 0.7) {
+  throw new Error(`Super battery buff failed! timer=${engine.superBatteryTimer}`);
+}
+if (engine.timeStopTimer <= 0 || engine.lureBombs.length < 1) {
+  throw new Error(`Timestop or fakepacket lure failed! ts=${engine.timeStopTimer}, lures=${engine.lureBombs.length}`);
+}
+if (dummy.hp >= dummy.maxHp) {
+  throw new Error("E-bike ramming failed to damage nearby enemy!");
+}
+console.log(`[PASS] Street Items (E-bike ram + SuperBattery + TimeStop + FakePacket Lure) & Changelog ${APP_VERSION} verified!`);
+
+// 11. 验证无尽宿命与排行榜分享
 engine.chooseMilestoneDecision("endless");
 const winSum = engine.getRunSummary(true, engine.resolveEnding(true));
 const entry = createEntryFromSummary(winSum, "测试主机");

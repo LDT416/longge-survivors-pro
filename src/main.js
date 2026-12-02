@@ -26,6 +26,8 @@ import {
   syncRoomFromCloud,
 } from "./leaderboard.js";
 import {
+  APP_VERSION,
+  CHANGELOG,
   CHARACTER_SKINS,
   ENDINGS,
   ENDLESS_MODIFIERS,
@@ -109,6 +111,9 @@ const ui = {
   metaBankCoins: $("meta-bank-coins"),
   titleBankCoins: $("title-bank-coins"),
   metaBankBanner: $("meta-bank-banner"),
+  changelogModal: $("changelog-modal"),
+  changelogBody: $("changelog-body"),
+  changelogVerBadge: $("changelog-ver-badge"),
   pauseModal: $("pause-modal"),
 
   resultModal: $("result-modal"),
@@ -445,6 +450,39 @@ function openMetaShop() {
 function closeMetaShop() {
   modalOverlayOpen = null;
   ui.metaModal?.classList.add("hidden");
+}
+
+// ==================== 版本更新公告（新版本首次打开自动弹窗！） ====================
+const SEEN_VERSION_KEY = "longge_pro_seen_version_v1";
+
+function renderChangelog() {
+  if (ui.changelogVerBadge) ui.changelogVerBadge.textContent = APP_VERSION;
+  if (!ui.changelogBody) return;
+  ui.changelogBody.innerHTML = CHANGELOG.map((entry, idx) => `
+    <div class="cl-card ${idx === 0 ? "latest" : ""}">
+      <div class="cl-head">
+        <span class="cl-ver">${escapeHtml(entry.version)}${idx === 0 ? " · 最新" : ""}</span>
+        <span class="cl-date">${escapeHtml(entry.date)}</span>
+      </div>
+      <div class="cl-title">${escapeHtml(entry.title)}</div>
+      <ul class="cl-list">
+        ${entry.items.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}
+      </ul>
+    </div>
+  `).join("");
+}
+
+function openChangelog() {
+  modalOverlayOpen = "changelog";
+  renderChangelog();
+  ui.changelogModal?.classList.remove("hidden");
+  try { localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION); } catch {}
+}
+
+function closeChangelog() {
+  modalOverlayOpen = null;
+  ui.changelogModal?.classList.add("hidden");
+  try { localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION); } catch {}
 }
 
 // ==================== 引擎绑定 ====================
@@ -786,7 +824,7 @@ window.addEventListener("keydown", (e) => {
     if (document.activeElement?.tagName !== "INPUT") e.preventDefault();
   }
   if (modalOverlayOpen) {
-    if (e.code === "Escape") { closeLeaderboard(); closeCodex(); closeMetaShop(); }
+    if (e.code === "Escape") { closeLeaderboard(); closeCodex(); closeMetaShop(); closeChangelog(); }
     return;
   }
   if (state === "levelup") {
@@ -912,6 +950,11 @@ $("btn-meta-refund")?.addEventListener("click", () => {
   renderMetaShop();
   if (res.refunded > 0) showToast("↺ 免费洗点成功！", `已全额退还 ${res.refunded.toLocaleString()} 昧心钱，可重新分配天赋！`, 2.8);
 });
+
+// 更新公告弹窗交互
+$("btn-open-changelog")?.addEventListener("click", openChangelog);
+$("btn-close-changelog")?.addEventListener("click", closeChangelog);
+$("btn-ok-changelog")?.addEventListener("click", closeChangelog);
 
 // 图鉴交互
 $("btn-open-codex").addEventListener("click", openCodex);
@@ -1040,6 +1083,7 @@ async function boot() {
   // 所有核心 UI 在遮罩撤下前全部就位，杜绝空图闪烁！
   renderSkinCards();
   refreshTitleBankCoins();
+  renderChangelog();
   handleIncomingUrlChallenge();
   drawHudPortrait(ui.hudPortrait, "normal", selectedSkin);
   renderTitleHero(0.016);
@@ -1055,6 +1099,14 @@ async function boot() {
   if (ui.loadingScreen) {
     ui.loadingScreen.classList.add("fade-out");
     setTimeout(() => ui.loadingScreen?.classList.add("hidden"), 400);
+  }
+  // 每次线上发布新版本后，玩家首次打开自动弹出【版本更新公告】告诉大家更新了啥！
+  let seenVer = "";
+  try { seenVer = localStorage.getItem(SEEN_VERSION_KEY) || ""; } catch {}
+  if (seenVer !== APP_VERSION) {
+    setTimeout(() => {
+      if (state === "title" && !modalOverlayOpen) openChangelog();
+    }, 450);
   }
   requestAnimationFrame(loop);
 }
