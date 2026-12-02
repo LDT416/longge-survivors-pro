@@ -20,10 +20,14 @@ import { SurvivorEngine } from "../src/engine.js";
 import { BOSS_DEFS, CHARACTER_SKINS, ENDINGS, ENEMY_TYPES, PASSIVES, SATIRE_CHARACTER_LORE, WEAPONS } from "../src/data.js";
 import {
   addEntryToLeaderboard,
+  bankRunCoins,
   buildChallengeShareInfo,
+  buyMetaUpgrade,
   createEntryFromSummary,
   parseChallengeTokens,
+  refundAllMeta,
 } from "../src/leaderboard.js";
+import { META_UPGRADES } from "../src/data.js";
 
 const mockCanvas = { width: 1280, height: 720, getContext: () => ({ setTransform() {} }) };
 const events = [];
@@ -76,7 +80,7 @@ for (const pid of Object.keys(PASSIVES)) {
 for (let i = 0; i < 24; i++) {
   const a = (i / 24) * Math.PI * 2;
   const k = i % 4 === 0 ? "mech_reflector" : i % 4 === 1 ? "mech_vampire" : i % 4 === 2 ? "mech_splitter" : "mech_warden";
-  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 80, false);
+  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 180, false);
 }
 engine.player.invulnTimer = 999;
 
@@ -236,7 +240,35 @@ if (!engine.statusEffects.some((ef) => ef.id === "rant_backfire" && !ef.positive
 }
 console.log("[PASS] Random Operating Events (positive + negative random outcomes) verified!");
 
-// 9. 验证无尽宿命与排行榜分享
+// 9. 验证局外永久成长【黑心天赋商店】（存钱、购买、全额洗点、满级假死复活 + 后期 8:00 怪物可击杀血量平衡！）
+const banked = bankRunCoins({ coins: 600, kills: 400, time: 480, victory: true });
+if (banked.earned < 500) throw new Error("Expected meta coin banking to earn >=500!");
+const dmgDef = META_UPGRADES.find((u) => u.id === "meta_dmg");
+const revDef = META_UPGRADES.find((u) => u.id === "meta_revive");
+const buy1 = buyMetaUpgrade(dmgDef);
+if (!buy1.ok || buy1.newLv !== 1) throw new Error("Failed to buy meta_dmg!");
+// 给足积蓄买满 meta_revive 测试假死复活！
+bankRunCoins({ coins: 4000, kills: 0, time: 0, victory: false });
+buyMetaUpgrade(revDef);
+buyMetaUpgrade(revDef);
+buyMetaUpgrade(revDef);
+engine.startNewRun("default");
+if (engine.revivesLeft !== 1) throw new Error(`Expected 1 meta revive, got ${engine.revivesLeft}`);
+engine.player.hp = 10;
+engine.damagePlayer(999);
+if (engine.player.dead || engine.player.hp < engine.player.maxHp * 0.9 || engine.revivesLeft !== 0) {
+  throw new Error("Meta revive failed to save player at full HP!");
+}
+// 核查 8:00 (480s) 后期普通怪与机制怪血量在合理可击杀范围（不再是 15000+ 刮痧砖墙！）
+engine.time = 480;
+const lateMech = engine.spawnEnemy("mech_warden", 300, 0, 1, false);
+if (lateMech.maxHp > 2600) {
+  throw new Error(`Late-game normal mechanic mob too tanky at 8:00! HP=${lateMech.maxHp}`);
+}
+refundAllMeta();
+console.log(`[PASS] Meta PowerUp Shop + Full Revive + Balanced 8:00 Mob HP (${lateMech.maxHp}) verified!`);
+
+// 10. 验证无尽宿命与排行榜分享
 engine.chooseMilestoneDecision("endless");
 const winSum = engine.getRunSummary(true, engine.resolveEnding(true));
 const entry = createEntryFromSummary(winSum, "测试主机");

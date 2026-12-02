@@ -16,9 +16,9 @@ function distSq(ax, ay, bx, by) {
   return dx * dx + dy * dy;
 }
 
-// 超武突破以提升单发高额伤害为主（+30%/级），冷却平缓封顶避免后期高频刷实体卡顿！
+// 超武突破以提升单发高额伤害为主（+36%/级），确保中后期爽快清怪绝不刮痧！
 function getOverMult(w) {
-  return 1 + (w.overLv || 0) * 0.3;
+  return 1 + (w.overLv || 0) * 0.36;
 }
 
 function getOverCd(w) {

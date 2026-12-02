@@ -449,6 +449,57 @@ html, body {
   box-shadow: 0 0 14px rgba(114, 240, 255, 0.28);
 }
 .btn-szust:hover { filter: brightness(1.14); transform: translateY(-1px); }
+.btn-meta {
+  background: linear-gradient(135deg, #5e3b10, #b87b1e);
+  color: #fff6dc;
+  border: 2px solid #ffe066;
+  padding: 10px 15px;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  border-radius: 4px;
+  box-shadow: 0 0 12px rgba(255, 224, 102, 0.25);
+}
+.btn-meta:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.meta-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: rgba(20, 24, 38, 0.9);
+  border: 1px solid #485175;
+  border-radius: 4px;
+}
+.meta-bank-pill { font-size: 12.5px; color: #ffe7b8; }
+.meta-bank-pill strong { color: #ffe066; font-size: 15px; }
+.meta-pips { display: flex; gap: 4px; margin-top: 4px; }
+.meta-pip { width: 14px; height: 5px; background: #262c44; border: 1px solid #485175; border-radius: 2px; }
+.meta-pip.on { background: #ffe066; border-color: #fff2a8; box-shadow: 0 0 6px rgba(255, 224, 102, 0.6); }
+.btn-meta-buy {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: linear-gradient(135deg, #754b14, #c98a22);
+  color: #fff8e2;
+  border: 1px solid #ffe066;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.btn-meta-buy:disabled { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.5); }
+.btn-meta-buy.maxed { background: #1d4a3a; border-color: #5ef2a8; color: #9effd0; opacity: 0.95; }
+.meta-earn-banner {
+  margin: 8px 0;
+  padding: 7px 11px;
+  background: rgba(58, 42, 14, 0.85);
+  border: 1px solid #ffe066;
+  border-radius: 4px;
+  color: #fff1c2;
+  font-size: 12px;
+}
 
 /* 翻滚突围键 */
 .dash-btn {

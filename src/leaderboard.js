@@ -4,6 +4,7 @@
 const STORAGE_KEY = "longge_pro_leaderboard_v2";
 const PROFILE_KEY = "longge_pro_profile_v1";
 const UNLOCKS_KEY = "longge_pro_unlocks_v1";
+const META_KEY = "longge_pro_meta_v1";
 const SIGN_SALT = "LG_PRO_2026_CLEARANCE_SALT_V1";
 const CLOUD_BASE = "https://textdb.online";
 const CLOUD_KEY_PREFIX = "lgpro26_lb_";
@@ -118,6 +119,67 @@ export function recordUnlock(sum) {
     localStorage.setItem(UNLOCKS_KEY, JSON.stringify(cur));
   } catch {}
   return cur;
+}
+
+// ==================== 局外永久成长【黑心天赋商店】存档 ====================
+export function getMetaState() {
+  try {
+    const raw = localStorage.getItem(META_KEY);
+    if (raw) {
+      const m = JSON.parse(raw);
+      return {
+        bankCoins: Math.max(0, Math.floor(m.bankCoins || 0)),
+        spentCoins: Math.max(0, Math.floor(m.spentCoins || 0)),
+        upgrades: m.upgrades && typeof m.upgrades === "object" ? m.upgrades : {},
+      };
+    }
+  } catch {}
+  return { bankCoins: 0, spentCoins: 0, upgrades: {} };
+}
+
+export function saveMetaState(meta) {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch {}
+  return meta;
+}
+
+export function getMetaUpgradeCost(def, curLv) {
+  return Math.round(def.baseCost + curLv * def.stepCost);
+}
+
+export function buyMetaUpgrade(def) {
+  const meta = getMetaState();
+  const curLv = meta.upgrades[def.id] || 0;
+  if (curLv >= def.maxLv) return { ok: false, reason: "已满级", meta };
+  const cost = getMetaUpgradeCost(def, curLv);
+  if (meta.bankCoins < cost) return { ok: false, reason: "黑心积蓄不足", meta };
+  meta.bankCoins -= cost;
+  meta.spentCoins = (meta.spentCoins || 0) + cost;
+  meta.upgrades[def.id] = curLv + 1;
+  saveMetaState(meta);
+  return { ok: true, meta, newLv: curLv + 1, cost };
+}
+
+export function refundAllMeta() {
+  const meta = getMetaState();
+  const totalRefund = meta.spentCoins || 0;
+  meta.bankCoins += totalRefund;
+  meta.spentCoins = 0;
+  meta.upgrades = {};
+  saveMetaState(meta);
+  return { meta, refunded: totalRefund };
+}
+
+export function bankRunCoins(sum) {
+  const meta = getMetaState();
+  const greedLv = meta.upgrades.meta_greed || 0;
+  const mult = 1 + greedLv * 0.14;
+  const rawEarned = Math.round(((sum.coins || 0) * 0.65 + (sum.kills || 0) * 1.4 + (sum.time || 0) * 1.8 + (sum.victory ? 220 : 60)) * mult);
+  const earned = Math.max(40, rawEarned);
+  meta.bankCoins += earned;
+  saveMetaState(meta);
+  return { earned, bankCoins: meta.bankCoins };
 }
 
 const NPC_BENCHMARKS = [

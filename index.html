@@ -136,7 +136,8 @@
         </div>
 
         <div class="title-btns">
-          <button id="btn-play" class="btn-primary big">🦇 开始无尽清算大逃杀</button>
+          <button id="btn-play" class="btn-primary big">🦇 开始 8 分钟清算大逃杀</button>
+          <button id="btn-open-meta" class="btn-meta">💰 黑心天赋商店 (<span id="title-bank-coins">0</span>)</button>
           <button id="btn-open-board" class="btn-secondary">🌐 全服实时排行榜</button>
           <button id="btn-open-codex" class="btn-ghost">📖 图鉴 &amp; 多结局墙</button>
         </div>
@@ -239,6 +240,21 @@
       </div>
     </div>
 
+    <!-- 局外永久成长【黑心天赋商店】Modal（类似《吸血鬼幸存者》PowerUp！） -->
+    <div id="meta-modal" class="modal-overlay hidden">
+      <div class="codex-panel">
+        <div class="modal-top">
+          <h2>💰 局外永久成长 · 黑心天赋商店</h2>
+          <button id="btn-close-meta" class="icon-btn">✕</button>
+        </div>
+        <div class="meta-top-bar">
+          <div class="meta-bank-pill">当前黑心积蓄：<strong id="meta-bank-coins">0</strong> 昧心钱（每局结算自动存钱，永久生效！）</div>
+          <button id="btn-meta-refund" class="btn-ghost small">↺ 免费一键洗点全额退款</button>
+        </div>
+        <div id="meta-grid" class="codex-grid"></div>
+      </div>
+    </div>
+
     <!-- 全量图鉴 & 多结局 CG 墙 Modal -->
     <div id="codex-modal" class="modal-overlay hidden">
       <div class="codex-panel">
@@ -283,6 +299,7 @@
         </div>
         <div id="res-story" class="res-story"></div>
         <div id="res-summary" class="res-summary"></div>
+        <div id="meta-bank-banner" class="meta-earn-banner"></div>
         <div id="cloud-submit-status" class="cloud-submit-status"></div>
 
         <div class="res-pk-bar">

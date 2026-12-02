@@ -3,6 +3,7 @@
 
 import { assets } from "./assets.js";
 import { sound } from "./audio.js";
+import { getMetaState } from "./leaderboard.js";
 import { drawLonggeSurvivor } from "./rig.js";
 import { renderGroundWeaponEffects, renderWeaponEffects, updateAllWeapons } from "./weapons.js";
 import {
@@ -115,7 +116,11 @@ export class SurvivorEngine {
     this._lastRoastAt = -10;
     this._lastPlayerQuoteAt = -10;
 
-    const baseHp = Math.round(130 * (this.skinDef.mods.hpMult || 1));
+    this.meta = (getMetaState()?.upgrades) || {};
+    const revLv = this.meta.meta_revive || 0;
+    this.revivesLeft = revLv >= 3 ? 1 : 0;
+
+    const baseHp = Math.round(130 * (this.skinDef.mods.hpMult || 1) * (1 + (this.meta.meta_hp || 0) * 0.12));
     this.player = {
       x: 0,
       y: 0,
@@ -128,8 +133,8 @@ export class SurvivorEngine {
       animTime: 0,
       hp: baseHp,
       maxHp: baseHp,
-      regen: 0.42,
-      shield: 0,
+      regen: 0.42 + (this.meta.meta_hp || 0) * 0.25,
+      shield: revLv * 16,
       shieldTimer: 0,
       level: 1,
       xp: 0,
@@ -246,10 +251,12 @@ export class SurvivorEngine {
     this.addFloatText(p.x, p.y - 54, "滑步突围!", "#ffe082");
   }
 
-  // ==================== 18 被动属性加成汇总（含水手服攻速、补光灯、虹夏流血减速 & 随机运营事件状态！） ====================
+  // ==================== 18 被动 + 8 局外天赋 + 等级自然成长汇总 ====================
   getStats() {
     const ps = this.passives;
     const sm = this.skinDef.mods;
+    const mt = this.meta || {};
+    const lvBonus = Math.max(0, (this.player?.level || 1) - 1);
     const spotOn = (this.spotlightBuffTimer || 0) > 0;
     let evDmg = 0, evCdMult = 1, evSpdMult = 1, evTakenMult = 1, evGreedMult = 1, evCrit = 0;
     for (let i = 0; i < this.statusEffects.length; i++) {
@@ -263,26 +270,26 @@ export class SurvivorEngine {
     }
     const bleedSlow = (this.player?.bleedSlowTimer || 0) > 0 ? 0.62 : 1.0;
     return {
-      maxHp: Math.round(130 * (sm.hpMult || 1) * (1 + (ps.skin || 0) * 0.22 + (ps.powerbank || 0) * 0.12)),
-      regen: 0.42 + (ps.skin || 0) * 0.75,
-      cdMult: Math.max(0.24, (sm.cdMult || 1) * (this._permCdMult || 1) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1) * evCdMult),
+      maxHp: Math.round(130 * (sm.hpMult || 1) * (1 + (mt.meta_hp || 0) * 0.12 + (ps.skin || 0) * 0.22 + (ps.powerbank || 0) * 0.12) + lvBonus * 3),
+      regen: 0.42 + (mt.meta_hp || 0) * 0.25 + (ps.skin || 0) * 0.75,
+      cdMult: Math.max(0.24, (sm.cdMult || 1) * (this._permCdMult || 1) * (1 - (mt.meta_cd || 0) * 0.04) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1) * evCdMult),
       bonusProj: ps.keyboard || 0,
       areaMult: (sm.areaMult || 1) * (1 + (ps.oven || 0) * 0.15),
-      dmgMult: Math.max(0.5, (sm.dmgMult || 1) * (1 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0) + evDmg)),
-      antiToughMult: 1 + (ps.brochure || 0) * 0.14,
-      moveSpeed: Math.max(85, 200 * (sm.spdMult || 1) * (this._permSpdMult || 1) * (1 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (this.playerSlowFactor || 1) * bleedSlow * evSpdMult),
-      magnetR: 98 * (1 + (ps.shoes || 0) * 0.28),
+      dmgMult: Math.max(0.5, (sm.dmgMult || 1) * (1 + lvBonus * 0.025 + (mt.meta_dmg || 0) * 0.08 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0) + evDmg)),
+      antiToughMult: 1 + (mt.meta_crit || 0) * 0.07 + (ps.brochure || 0) * 0.14,
+      moveSpeed: Math.max(85, 200 * (sm.spdMult || 1) * (this._permSpdMult || 1) * (1 + (mt.meta_spd || 0) * 0.04 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (this.playerSlowFactor || 1) * bleedSlow * evSpdMult),
+      magnetR: 98 * (1 + (mt.meta_spd || 0) * 0.12 + (ps.shoes || 0) * 0.28),
       ccMult: 1 + (ps.badge || 0) * 0.25,
       dmgReduce: Math.min(0.45, (ps.sunglass || 0) * 0.08),
       takenMult: evTakenMult,
       bulletDmgReduce: Math.min(0.48, (ps.hypocrisy || 0) * 0.1),
       invulnBonus: (ps.sunglass || 0) * 0.05,
-      greedMult: (sm.greedMult || 1) * (1 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16) * (spotOn ? 1.5 : 1) * evGreedMult,
-      critChance: Math.min(0.95, 0.14 + (sm.critBonus || 0) + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0) + evCrit),
+      greedMult: (sm.greedMult || 1) * (1 + (mt.meta_greed || 0) * 0.14 + (ps.glove || 0) * 0.25 + (ps.itabag || 0) * 0.16) * (spotOn ? 1.5 : 1) * evGreedMult,
+      critChance: Math.min(0.95, 0.14 + (sm.critBonus || 0) + (mt.meta_crit || 0) * 0.03 + (ps.glove || 0) * 0.05 + (ps.filter || 0) * 0.06 + (spotOn ? 0.2 : 0) + evCrit),
       critMult: 1.65 + (ps.cloak || 0) * 0.24,
       projSpdMult: (sm.projSpdMult || 1) * (1 + (ps.filter || 0) * 0.18),
       dashMaxCd: Math.max(1.15, 2.8 * (sm.dashCdMult || 1) * Math.pow(0.88, ps.mask || 0)),
-      xpMult: (sm.xpMult || 1) * (1 + (ps.handbook || 0) * 0.16 + (ps.itabag || 0) * 0.16),
+      xpMult: (sm.xpMult || 1) * (1 + (mt.meta_xp || 0) * 0.1 + (ps.handbook || 0) * 0.16 + (ps.itabag || 0) * 0.16),
       minionDmgMult: 1 + (ps.handbook || 0) * 0.26,
     };
   }
@@ -293,9 +300,9 @@ export class SurvivorEngine {
       const idx = (3 + this.endlessCycle) % STAGES.length;
       return STAGES[idx];
     }
-    if (this.time < 105) return STAGES[0];
-    if (this.time < 195) return STAGES[1];
-    if (this.time < 280) return STAGES[2];
+    if (this.time < 130) return STAGES[0];
+    if (this.time < 260) return STAGES[1];
+    if (this.time < 390) return STAGES[2];
     return STAGES[3];
   }
 
@@ -916,7 +923,7 @@ export class SurvivorEngine {
     this.endlessMode = true;
     this.endlessCycle++;
     this.endlessDualSpawnedForCycle = false;
-    this.nextLoopAt = this.time + 105;
+    this.nextLoopAt = this.time + 135;
     const availMods = ENDLESS_MODIFIERS.filter((m) => !this.endlessModifiers.includes(m.id));
     const nextMod = availMods.length > 0
       ? availMods[Math.floor(Math.random() * availMods.length)]
@@ -1139,15 +1146,15 @@ export class SurvivorEngine {
       }
     }
 
-    // 185s 网友 + 漫展联合 22 人精英包围环（精简人数、提高单体质量避免卡顿）
-    if (!this.ringEventTriggered && this.time >= 185) {
+    // 350s 网友 + 漫展联合 22 人精英包围环
+    if (!this.ringEventTriggered && this.time >= 350) {
       this.ringEventTriggered = true;
       sound.playBossWarn();
       const count = 22;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2;
         const k = i % 4 === 0 ? "mech_splitter" : i % 4 === 1 ? "cos_coser" : i % 4 === 2 ? "cos_photog" : "creditor";
-        this.spawnEnemy(k, this.player.x + Math.cos(ang) * 390, this.player.y + Math.sin(ang) * 390, 1.15, i % 5 === 0);
+        this.spawnEnemy(k, this.player.x + Math.cos(ang) * 390, this.player.y + Math.sin(ang) * 390, 1.05, i % 6 === 0);
       }
     }
 
@@ -1179,25 +1186,25 @@ export class SurvivorEngine {
       // 无尽深渊：每轮末双 Boss + 宿命纯黑【淮晚】周期性镇压（割草终归会输！）
       if (this.time >= this.nextLoopAt && this.activeBosses.length === 0 && !this.endlessDualSpawnedForCycle) {
         this.endlessDualSpawnedForCycle = true;
-        const scale = Math.pow(2.05, this.endlessCycle);
+        const scale = Math.pow(1.52, this.endlessCycle);
         const b4 = BOSS_DEFS.find((b) => b.id === "boss4");
         const b5 = BOSS_DEFS.find((b) => b.id === "boss5");
         if (b4) this.spawnBoss(b4, scale);
-        if (b5) this.spawnBoss(b5, scale * 1.12);
+        if (b5) this.spawnBoss(b5, scale * 1.1);
         this.cb.onToast?.(
           `💀 无尽双 Boss 降临 (第 ${this.endlessCycle} 轮)！`,
-          "【虚伪心魔】与【终极清算天平使】联手降临，怪物血墙进入终极形态！",
+          "【虚伪心魔】与【终极清算天平使】联手降临，挑战更长无尽纪录！",
           5.5
         );
       }
 
       this.huaiwanCurseTimer -= dt;
       if (this.huaiwanCurseTimer <= 0) {
-        this.huaiwanCurseTimer = Math.max(26, 46 - this.endlessCycle * 5);
+        this.huaiwanCurseTimer = Math.max(40, 72 - this.endlessCycle * 6);
         if (!this.activeBosses.some((b) => !b.dead && b.isHuaiwan)) {
           const qDef = BOSS_DEFS.find((b) => b.id === "boss_qinchuan");
           if (qDef) {
-            const scale = Math.pow(2.15, this.endlessCycle) * 1.35;
+            const scale = Math.pow(1.55, this.endlessCycle) * 1.15;
             const hb = this.spawnBoss(qDef, scale);
             if (hb) this.transformToHuaiwan(hb, true);
           }
@@ -1269,38 +1276,42 @@ export class SurvivorEngine {
   pickEnemyKindForTime(t) {
     const r = Math.random();
     if (this.szustBranch) {
-      if (r < 0.32) return "mech_splitter";
-      if (r < 0.52) return "mech_reflector";
-      if (r < 0.70) return "mech_vampire";
-      if (r < 0.86) return "mech_warden";
+      if (r < 0.22) return "mech_splitter";
+      if (r < 0.34) return "mech_reflector";
+      if (r < 0.44) return "mech_vampire";
+      if (r < 0.54) return "mech_warden";
+      if (r < 0.76) return "classmate";
       return "cos_coser";
     }
-    if (t < 55) return r < 0.42 ? "colleague_m" : r < 0.78 ? "colleague_f" : "classmate";
-    if (t < 115) {
-      if (r < 0.16) return "mech_reflector";
-      if (r < 0.34) return "cos_photog";
-      if (r < 0.58) return "colleague_f";
-      if (r < 0.80) return "classmate";
+    if (t < 85) return r < 0.42 ? "colleague_m" : r < 0.78 ? "colleague_f" : "classmate";
+    if (t < 190) {
+      if (r < 0.11) return "mech_reflector";
+      if (r < 0.28) return "cos_photog";
+      if (r < 0.55) return "colleague_f";
+      if (r < 0.78) return "classmate";
       return "creditor";
     }
-    if (t < 195 && !this.endlessMode) {
-      if (r < 0.14) return "mech_reflector";
-      if (r < 0.27) return "mech_vampire";
-      if (r < 0.39) return "mech_warden";
-      if (r < 0.50) return "mech_splitter";
-      if (r < 0.64) return "cos_photog";
-      if (r < 0.78) return "cos_coser";
+    if (t < 330 && !this.endlessMode) {
+      if (r < 0.08) return "mech_reflector";
+      if (r < 0.16) return "mech_vampire";
+      if (r < 0.23) return "mech_warden";
+      if (r < 0.30) return "mech_splitter";
+      if (r < 0.46) return "cos_photog";
+      if (r < 0.62) return "cos_coser";
+      if (r < 0.76) return "creditor";
       if (r < 0.89) return "exfriend";
       return "bestie";
     }
-    // 后期 & 无尽地狱：高血机制怪为主导，压迫感拉满且绝不卡顿！
-    if (r < 0.17) return "mech_reflector";
-    if (r < 0.34) return "mech_vampire";
-    if (r < 0.51) return "mech_splitter";
-    if (r < 0.68) return "mech_warden";
-    if (r < 0.79) return "cos_coser";
-    if (r < 0.89) return "guard";
-    return "bestie";
+    // 后期 & 无尽：60%+ 爽快割草群怪 + 35% 机制怪混编，既能割草又能打机制博弈！
+    if (r < 0.09) return "mech_reflector";
+    if (r < 0.18) return "mech_vampire";
+    if (r < 0.27) return "mech_splitter";
+    if (r < 0.35) return "mech_warden";
+    if (r < 0.52) return "cos_coser";
+    if (r < 0.68) return "creditor";
+    if (r < 0.80) return "bestie";
+    if (r < 0.90) return "cos_vendor";
+    return "guard";
   }
 
   spawnEnemy(kind, forcedX = null, forcedY = null, hpScale = 1, isElite = false, isClone = false) {
@@ -1310,15 +1321,15 @@ export class SurvivorEngine {
     const x = forcedX ?? this.player.x + Math.cos(ang) * dist;
     const y = forcedY ?? this.player.y + Math.sin(ang) * dist;
 
-    // 后期超指数血量墙曲线：小怪与机制怪血量越往后越厚，终归把玩家压垮！
-    const lateSurge = this.time > 120 ? Math.pow((this.time - 120) / 85, 2.05) * 1.45 : 0;
-    const szustMult = this.szustBranch ? 1.85 : 1;
-    const endlessHpMult = this.endlessMode ? Math.pow(2.15, this.endlessCycle) * (1 + Math.max(0, this.time - BASE_STAGE_DURATION) / 140) : 1;
-    const endlessDmgMult = this.endlessMode ? Math.pow(1.36, this.endlessCycle) : 1;
+    // 阶梯式可控血量曲线：前 8 分钟畅快割草，深无尽(12~20分钟+)才逐步形成绝望血墙！
+    const lateSurge = this.time > 200 ? Math.pow((this.time - 200) / 180, 1.45) * 0.85 : 0;
+    const szustMult = this.szustBranch ? 1.28 : 1;
+    const endlessHpMult = this.endlessMode ? Math.pow(1.48, this.endlessCycle) * (1 + Math.max(0, this.time - BASE_STAGE_DURATION) / 360) : 1;
+    const endlessDmgMult = this.endlessMode ? Math.pow(1.24, this.endlessCycle) : 1;
     const namedElite = !!spec.namedElite;
     const eliteFlag = !isClone && (isElite || namedElite);
-    const eliteHpMult = namedElite ? 2.1 : eliteFlag ? 4.4 : 1;
-    const timeMult = (1 + this.time / 75 + lateSurge) * endlessHpMult * szustMult * (this._enemyHpCurseMult || 1) * hpScale * eliteHpMult;
+    const eliteHpMult = namedElite ? 1.85 : eliteFlag ? 2.5 : 1;
+    const timeMult = (1 + this.time / 120 + lateSurge) * endlessHpMult * szustMult * (this._enemyHpCurseMult || 1) * hpScale * eliteHpMult;
 
     const hasteBonus = (this.endlessModifiers.includes("haste") ? 1.25 : 1) * (this.spotlightBuffTimer > 0 ? 1.15 : 1);
     const speedScale = (1 + Math.min(0.82, this.time / 480 + this.endlessCycle * 0.16)) * hasteBonus;
@@ -1532,12 +1543,7 @@ export class SurvivorEngine {
         this.spawnParticles(p.x, p.y - 22, "#ff1e3c", 4, 110);
         this.addFloatText(p.x, p.y - 58, `🩸 -${bleedDmg} 流血`, "#ff3b5c", false);
         if (p.hp <= 0) {
-          p.dead = true;
-          p.mood = "defeated";
-          this.running = false;
-          sound.playDeath();
-          const ending = this.resolveEnding(false);
-          this.cb.onGameOver?.(this.getRunSummary(false, ending));
+          this.handlePlayerDeath();
           return;
         }
       }
@@ -1694,13 +1700,41 @@ export class SurvivorEngine {
     this.addFloatText(p.x, p.y - 54, `-${dmg}`, "#ff596a", true);
 
     if (p.hp <= 0) {
-      p.dead = true;
-      p.mood = "defeated";
-      this.running = false;
-      sound.playDeath();
-      const ending = this.resolveEnding(false);
-      this.cb.onGameOver?.(this.getRunSummary(false, ending));
+      this.handlePlayerDeath();
     }
+  }
+
+  handlePlayerDeath() {
+    const p = this.player;
+    // 局外【装死护盾复活】满级自带 1 次假死复活满血清弹！
+    if (this.revivesLeft > 0) {
+      this.revivesLeft--;
+      p.hp = p.maxHp;
+      p.shield = Math.max(p.shield || 0, 35);
+      p.invulnTimer = 2.6;
+      p.bleedTimer = 0;
+      p.bleedSlowTimer = 0;
+      this.enemyProjs = this.enemyProjs.filter((ep) => ep.abyssBullet);
+      this.forEachEnemyInRadius(p.x, p.y, 260, (e) => {
+        if (!e.isBoss) {
+          const ang = Math.atan2(e.y - p.y, e.x - p.x);
+          e.kbx = Math.cos(ang) * 420;
+          e.kby = Math.sin(ang) * 420;
+        }
+      });
+      this.shake = 12;
+      this.flashAlpha = 0.25;
+      sound.playChestOpen(true);
+      this.addFloatText(p.x, p.y - 68, "💀 假装退网复活！满血清弹！", "#ffe066", true);
+      this.cb.onToast?.("✨ 触发局外天赋【假装退网复活】！", "清空周围弹幕并震飞追兵，满血满状态再战！", 4.4);
+      return;
+    }
+    p.dead = true;
+    p.mood = "defeated";
+    this.running = false;
+    sound.playDeath();
+    const ending = this.resolveEnding(false);
+    this.cb.onGameOver?.(this.getRunSummary(false, ending));
   }
 
   // 百分比最大血量重伤（虹夏二技能远距离斩击：精确削去血量上限 20%！翻滚无敌帧可闪避）
@@ -1725,14 +1759,7 @@ export class SurvivorEngine {
     this.setMood("hurt", 1.1);
     this.spawnParticles(p.x, p.y - 22, "#ff1e3c", 10, 200);
     this.addFloatText(p.x, p.y - 60, `💥 ${label} -${dmg} (20%上限!)`, "#ff3b52", true);
-    if (p.hp <= 0) {
-      p.dead = true;
-      p.mood = "defeated";
-      this.running = false;
-      sound.playDeath();
-      const ending = this.resolveEnding(false);
-      this.cb.onGameOver?.(this.getRunSummary(false, ending));
-    }
+    if (p.hp <= 0) this.handlePlayerDeath();
     return true;
   }
 
@@ -1815,27 +1842,27 @@ export class SurvivorEngine {
       finalDmg = Math.round(finalDmg * (st.antiToughMult || 1));
     }
 
-    // 机制怪：录屏反伤取证员开启反伤盾时减伤并反弹棱镜弹幕！
+    // 机制怪：录屏反伤取证员开启反伤盾时减伤 30% 并反弹棱镜弹幕！
     if (e.mechanic === "reflector" && e.reflectActive && !ignoreReflect) {
-      finalDmg = Math.max(1, Math.round(finalDmg * 0.45));
+      finalDmg = Math.max(1, Math.round(finalDmg * 0.7));
       if ((e.reflectShootCd || 0) <= 0) {
-        e.reflectShootCd = 0.48;
+        e.reflectShootCd = 0.65;
         const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
         this.pushEnemyProj({
           x: e.x, y: e.y - 22,
-          vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280,
-          r: 8.5, dmg: Math.round(e.dmg * 0.85),
-          kind: "mirror", sprite: "proj_mirror", life: 2.5,
+          vx: Math.cos(ang) * 265, vy: Math.sin(ang) * 265,
+          r: 8.5, dmg: Math.round(e.dmg * 0.8),
+          kind: "mirror", sprite: "proj_mirror", life: 2.4,
         });
       }
     }
 
-    // 机制怪：禁闭官结界内的怪物获得 28% 铁证减伤
+    // 机制怪：禁闭官结界内的怪物获得 15% 铁证减伤
     if (this.wardenZones.length > 0 && !e.isBoss) {
       for (let i = 0; i < this.wardenZones.length; i++) {
         const wz = this.wardenZones[i];
         if (distSq(e.x, e.y, wz.x, wz.y) <= wz.r * wz.r) {
-          finalDmg = Math.max(1, Math.round(finalDmg * 0.72));
+          finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
           break;
         }
       }
@@ -2076,24 +2103,27 @@ export class SurvivorEngine {
         }
       }
 
-      // 4 大后期机制怪专属 AI 逻辑
+      // 4 大后期机制怪专属 AI 逻辑（平衡数值，保证可击杀不卡壳！）
       if (e.mechanic === "reflector") {
         e.reflectTimer -= dt;
         if (e.reflectTimer <= 0) {
           e.reflectActive = !e.reflectActive;
-          e.reflectTimer = e.reflectActive ? 2.6 : 4.2;
+          e.reflectTimer = e.reflectActive ? 2.0 : 5.0;
         }
-      } else if (e.mechanic === "vampire" && d < 245) {
+      } else if (e.mechanic === "vampire" && d < 235) {
         this.vampireTethers.push({ x1: e.x, y1: e.y - 24, x2: p.x, y2: p.y - 20 });
-        slowMult = Math.min(slowMult, 0.84);
+        slowMult = Math.min(slowMult, 0.86);
         e.vampireHealCd -= dt;
         if (e.vampireHealCd <= 0) {
-          e.vampireHealCd = 1.15;
-          this.forEachEnemyInRadius(e.x, e.y, 130, (ally) => {
-            if (!ally.isBoss) ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.06));
+          e.vampireHealCd = 2.0;
+          this.forEachEnemyInRadius(e.x, e.y, 120, (ally) => {
+            if (!ally.isBoss && (ally._lastHealedAt || 0) + 1.5 < this.time) {
+              ally._lastHealedAt = this.time;
+              ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.025));
+            }
           });
         }
-      } else if (e.mechanic === "warden" && d < 320) {
+      } else if (e.mechanic === "warden" && d < 310) {
         e.wardenCd -= dt;
         if (e.wardenCd <= 0 && this.wardenZones.length < 4) {
           e.wardenCd = 5.6;

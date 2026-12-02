@@ -6,16 +6,21 @@ import { drawHudPortrait, drawLonggeSurvivor } from "./rig.js";
 import { SurvivorEngine } from "./engine.js";
 import {
   addEntryToLeaderboard,
+  bankRunCoins,
   buildChallengeShareInfo,
   buildRoomInviteUrl,
+  buyMetaUpgrade,
   clearPersonalLeaderboard,
   createEntryFromSummary,
   formatRelativeTime,
+  getMetaState,
+  getMetaUpgradeCost,
   getProfile,
   getSortedLeaderboard,
   getUnlocks,
   parseChallengeTokens,
   recordUnlock,
+  refundAllMeta,
   saveProfile,
   submitEntryToCloud,
   syncRoomFromCloud,
@@ -24,6 +29,7 @@ import {
   CHARACTER_SKINS,
   ENDINGS,
   ENDLESS_MODIFIERS,
+  META_UPGRADES,
   PASSIVES,
   SATIRE_CHARACTER_LORE,
   WEAPONS,
@@ -98,6 +104,11 @@ const ui = {
 
   codexModal: $("codex-modal"),
   codexBody: $("codex-body"),
+  metaModal: $("meta-modal"),
+  metaGrid: $("meta-grid"),
+  metaBankCoins: $("meta-bank-coins"),
+  titleBankCoins: $("title-bank-coins"),
+  metaBankBanner: $("meta-bank-banner"),
   pauseModal: $("pause-modal"),
 
   resultModal: $("result-modal"),
@@ -379,6 +390,63 @@ function closeCodex() {
   ui.codexModal.classList.add("hidden");
 }
 
+// ==================== 局外永久成长【黑心天赋商店】 ====================
+function refreshTitleBankCoins() {
+  const m = getMetaState();
+  if (ui.titleBankCoins) ui.titleBankCoins.textContent = m.bankCoins.toLocaleString();
+}
+
+function renderMetaShop() {
+  const meta = getMetaState();
+  refreshTitleBankCoins();
+  if (ui.metaBankCoins) ui.metaBankCoins.textContent = meta.bankCoins.toLocaleString();
+  if (!ui.metaGrid) return;
+  ui.metaGrid.innerHTML = META_UPGRADES.map((def) => {
+    const lv = meta.upgrades[def.id] || 0;
+    const isMax = lv >= def.maxLv;
+    const cost = getMetaUpgradeCost(def, lv);
+    const canBuy = !isMax && meta.bankCoins >= cost;
+    const pips = Array.from({ length: def.maxLv }, (_, idx) => `<span class="meta-pip ${idx < lv ? "on" : ""}"></span>`).join("");
+    return `
+      <div class="codex-card meta-card">
+        <div style="display:flex;align-items:center;gap:10px;">
+          ${iconImgTag(def.iconKey, "px-icon", def.name)}
+          <div style="flex:1;">
+            <div style="font-weight:900;color:#ffe7b8;font-size:13.5px;">${def.name} <span style="color:#7ee8ff;font-size:11.5px;">Lv.${lv}/${def.maxLv}</span></div>
+            <div class="meta-pips">${pips}</div>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:#cfd6eb;line-height:1.45;flex:1;">${def.desc}</div>
+        <button class="btn-meta-buy ${isMax ? "maxed" : ""}" data-meta="${def.id}" ${!canBuy ? "disabled" : ""}>
+          ${isMax ? "★ 已满级" : `升级 (-${cost} 昧心钱)`}
+        </button>
+      </div>`;
+  }).join("");
+
+  ui.metaGrid.querySelectorAll(".btn-meta-buy").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const def = META_UPGRADES.find((x) => x.id === btn.dataset.meta);
+      if (!def) return;
+      const res = buyMetaUpgrade(def);
+      if (res.ok) {
+        sound.playLevelUp();
+        renderMetaShop();
+      }
+    });
+  });
+}
+
+function openMetaShop() {
+  modalOverlayOpen = "meta";
+  renderMetaShop();
+  ui.metaModal?.classList.remove("hidden");
+}
+
+function closeMetaShop() {
+  modalOverlayOpen = null;
+  ui.metaModal?.classList.add("hidden");
+}
+
 // ==================== 引擎绑定 ====================
 const engine = new SurvivorEngine(ui.canvas, {
   onHud({ player, bosses, time, stage, endlessMode, endlessCycle, endlessModifiers, activeStatuses, followersCount, weapons, passives }) {
@@ -398,7 +466,7 @@ const engine = new SurvivorEngine(ui.canvas, {
       ? `🎓 新分支 · ${stage.name}`
       : endlessMode
         ? `无尽宿命 Loop.${endlessCycle} · ${stage.name}`
-        : `${stage.name} (目标 04:40)`;
+        : `${stage.name} (目标 08:00)`;
 
     if (endlessModifiers && endlessModifiers.length > 0) {
       ui.endlessBadges.innerHTML = endlessModifiers.map((id) => {
@@ -598,6 +666,11 @@ function showResult(victory, sum) {
   lastRunEntry = entry;
   addEntryToLeaderboard(entry, profile.room);
   recordUnlock({ ...sum, score: entry.score });
+  const banked = bankRunCoins(sum);
+  refreshTitleBankCoins();
+  if (ui.metaBankBanner) {
+    ui.metaBankBanner.innerHTML = `💰 本局自动存入黑心积蓄 <strong>+${banked.earned.toLocaleString()}</strong> 昧心钱（当前总积蓄：<strong>${banked.bankCoins.toLocaleString()}</strong>）· 返回标题点【黑心天赋商店】永久变强！`;
+  }
   ui.shareFeedback.textContent = "";
   if (ui.cloudSubmitStatus) {
     ui.cloudSubmitStatus.style.color = "#ffe082";
@@ -713,7 +786,7 @@ window.addEventListener("keydown", (e) => {
     if (document.activeElement?.tagName !== "INPUT") e.preventDefault();
   }
   if (modalOverlayOpen) {
-    if (e.code === "Escape") { closeLeaderboard(); closeCodex(); }
+    if (e.code === "Escape") { closeLeaderboard(); closeCodex(); closeMetaShop(); }
     return;
   }
   if (state === "levelup") {
@@ -828,6 +901,16 @@ $("btn-share-pk").addEventListener("click", async () => {
   ui.shareFeedback.textContent = ok
     ? "已复制战绩炫耀文案与游戏链接！发给好友一起冲全服实时榜吧！"
     : `请手动复制链接：${info.url}`;
+});
+
+// 局外永久成长【黑心天赋商店】交互
+$("btn-open-meta")?.addEventListener("click", openMetaShop);
+$("btn-close-meta")?.addEventListener("click", closeMetaShop);
+$("btn-meta-refund")?.addEventListener("click", () => {
+  const res = refundAllMeta();
+  sound.playGem();
+  renderMetaShop();
+  if (res.refunded > 0) showToast("↺ 免费洗点成功！", `已全额退还 ${res.refunded.toLocaleString()} 昧心钱，可重新分配天赋！`, 2.8);
 });
 
 // 图鉴交互
@@ -956,6 +1039,7 @@ async function boot() {
 
   // 所有核心 UI 在遮罩撤下前全部就位，杜绝空图闪烁！
   renderSkinCards();
+  refreshTitleBankCoins();
   handleIncomingUrlChallenge();
   drawHudPortrait(ui.hudPortrait, "normal", selectedSkin);
   renderTitleHero(0.016);
