@@ -16,9 +16,9 @@ function distSq(ax, ay, bx, by) {
   return dx * dx + dy * dy;
 }
 
-// 超武突破以提升单发高额伤害为主（+36%/级），确保中后期爽快清怪绝不刮痧！
+// 超武突破以提升单发高额伤害为主（+40%/级），确保中后期爽快清怪绝不刮痧！
 function getOverMult(w) {
-  return 1 + (w.overLv || 0) * 0.36;
+  return 1 + (w.overLv || 0) * 0.4;
 }
 
 function getOverCd(w) {

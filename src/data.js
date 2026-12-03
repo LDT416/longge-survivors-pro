@@ -7,7 +7,7 @@ export const MAX_WEAPON_LV = 8;      // 武器等级上限大提升！(Lv.5 即�
 export const EVO_MIN_WEAPON_LV = 5;  // 保持 Lv.5 即可进化的顺畅手感
 export const MAX_PASSIVE_LV = 6;     // 被动等级上限提升至 6 级
 export const BASE_STAGE_DURATION = 480; // 完整 8 分钟高节奏主线体验（+ 深科大分支 + 15~20分钟无尽轮回！）
-export const APP_VERSION = "v2.5.0";
+export const APP_VERSION = "v2.5.1";
 
 // 6 种街机道具两两组合融合技（任意两个道具连捡即可触发，告别视觉与玩法单一！）
 export const ITEM_COMBOS = [
@@ -63,6 +63,17 @@ export const ITEM_COMBOS = [
 
 // 每次更新维护此版本公告列表，新版本首次打开自动向所有玩家弹出提示！
 export const CHANGELOG = [
+  {
+    version: "v2.5.1",
+    date: "2026-12-03",
+    title: "⚔️ 后期小怪血量大幅减负 · 6 槽普通玩家畅快割草专项优化！",
+    items: [
+      "彻底根治后期小怪血量叠成砖墙打不死的问题：取消主线 8 分钟内的小怪指数暴涨，重盾/机制怪/抽象梗/红眼精英血量整体下调 45%~65%，后期割草手起刀落！",
+      "削弱叠乘拖延机制：反诈重盾正面减伤 48%→28%、录屏反伤盾减伤 30%→18%、禁闭官结界减伤 15%→10%、吃瓜怪吸血频率与回血量双双下调！",
+      "增强玩家中后期自然成长：每升 1 级自带伤害成长 +2.5%→+4.5%（每 5 级额外附带精英破甲），经验升级曲线放缓，超武突破伤害 +36%→+40%/级！",
+      "优化升级三选一权重：大幅提高已持有武器升级与超武搭档被动的出现概率，再也不会因为 18 武器池太深导致后期凑不出超武！",
+    ],
+  },
   {
     version: "v2.5.0",
     date: "2026-12-02",
@@ -671,24 +682,24 @@ export const LONGGE_SHAMELESS_QUOTES = [
 ];
 
 export const ENEMY_TYPES = {
-  colleague_m: { label: "热心年轻男网友", sprite: "enemy_colleague_m", hp: 36, dmg: 11, speed: 96, r: 17, drawH: 52, xp: 12, score: 20 },
-  colleague_f: { label: "热心年轻女网友", sprite: "enemy_colleague_f", hp: 40, dmg: 12, speed: 106, r: 17, drawH: 52, xp: 14, score: 22 },
-  classmate:   { label: "被坑群友同学",   sprite: "enemy_classmate",   hp: 58, dmg: 14, speed: 88, r: 18, drawH: 54, xp: 18, score: 28 },
-  creditor:    { label: "被拉黑讨债网友", sprite: "enemy_creditor",    hp: 94, dmg: 17, speed: 106, r: 19, drawH: 56, xp: 26, score: 40 },
-  exfriend:    { label: "被背刺前好友",   sprite: "enemy_exfriend",    hp: 82, dmg: 16, speed: 90, r: 19, drawH: 56, xp: 28, score: 46, ranged: true, bulletPattern: "fan3", projSprite: "proj_alert" },
-  bestie:      { label: "漫展拆穿先锋",   sprite: "enemy_bestie",      hp: 122, dmg: 22, speed: 132, r: 18, drawH: 56, xp: 38, score: 62, charger: true, roastKey: "bestie" },
-  guard:       { label: "反诈重盾纠察",   sprite: "enemy_guard",       hp: 255, dmg: 25, speed: 78, r: 24, drawH: 66, xp: 58, score: 96, shieldFront: true },
+  colleague_m: { label: "热心年轻男网友", sprite: "enemy_colleague_m", hp: 32, dmg: 11, speed: 96, r: 17, drawH: 52, xp: 12, score: 20 },
+  colleague_f: { label: "热心年轻女网友", sprite: "enemy_colleague_f", hp: 36, dmg: 12, speed: 106, r: 17, drawH: 52, xp: 14, score: 22 },
+  classmate:   { label: "被坑群友同学",   sprite: "enemy_classmate",   hp: 48, dmg: 14, speed: 88, r: 18, drawH: 54, xp: 18, score: 28 },
+  creditor:    { label: "被拉黑讨债网友", sprite: "enemy_creditor",    hp: 62, dmg: 17, speed: 106, r: 19, drawH: 56, xp: 26, score: 40 },
+  exfriend:    { label: "被背刺前好友",   sprite: "enemy_exfriend",    hp: 58, dmg: 16, speed: 90, r: 19, drawH: 56, xp: 28, score: 46, ranged: true, bulletPattern: "fan3", projSprite: "proj_alert" },
+  bestie:      { label: "漫展拆穿先锋",   sprite: "enemy_bestie",      hp: 74, dmg: 22, speed: 132, r: 18, drawH: 56, xp: 38, score: 62, charger: true, roastKey: "bestie" },
+  guard:       { label: "反诈重盾纠察",   sprite: "enemy_guard",       hp: 125, dmg: 25, speed: 78, r: 24, drawH: 66, xp: 58, score: 96, shieldFront: true },
 
   // 漫展 Cosplay 清算弹幕小分队
-  cos_photog:  { label: "漫展摄影师",     sprite: "enemy_cos_photog",  hp: 112, dmg: 19, speed: 94, r: 19, drawH: 58, xp: 38, score: 70, ranged: true, bulletPattern: "flash_fan", projSprite: "proj_flash", roastKey: "cos_photog" },
-  cos_coser:   { label: "漫展Coser伙伴",  sprite: "enemy_cos_coser",   hp: 126, dmg: 20, speed: 110, r: 19, drawH: 58, xp: 42, score: 78, ranged: true, bulletPattern: "star_spiral", projSprite: "proj_star", roastKey: "cos_coser" },
-  cos_vendor:  { label: "漫展避雷摊主",   sprite: "enemy_cos_vendor",  hp: 158, dmg: 22, speed: 90, r: 20, drawH: 60, xp: 48, score: 90, ranged: true, bulletPattern: "cross4", projSprite: "proj_alert", roastKey: "cos_vendor" },
+  cos_photog:  { label: "漫展摄影师",     sprite: "enemy_cos_photog",  hp: 68, dmg: 19, speed: 94, r: 19, drawH: 58, xp: 38, score: 70, ranged: true, bulletPattern: "flash_fan", projSprite: "proj_flash", roastKey: "cos_photog" },
+  cos_coser:   { label: "漫展Coser伙伴",  sprite: "enemy_cos_coser",   hp: 76, dmg: 20, speed: 110, r: 19, drawH: 58, xp: 42, score: 78, ranged: true, bulletPattern: "star_spiral", projSprite: "proj_star", roastKey: "cos_coser" },
+  cos_vendor:  { label: "漫展避雷摊主",   sprite: "enemy_cos_vendor",  hp: 95, dmg: 22, speed: 90, r: 20, drawH: 60, xp: 48, score: 90, ranged: true, bulletPattern: "cross4", projSprite: "proj_alert", roastKey: "cos_vendor" },
 
-  // 4 大后期机制怪（均衡血量：保留机制博弈压迫感，但绝不变成刮不动的砖墙！）
+  // 4 大后期机制怪（轻量化爽快血量：保留机制博弈压迫感，但绝不变成刮不动的砖墙！）
   mech_reflector: {
     label: "录屏反伤取证员",
     sprite: "enemy_mech_reflector",
-    hp: 155,
+    hp: 88,
     dmg: 22,
     speed: 92,
     r: 22,
@@ -700,7 +711,7 @@ export const ENEMY_TYPES = {
   mech_vampire: {
     label: "黑料汲取吃瓜怪",
     sprite: "enemy_mech_vampire",
-    hp: 145,
+    hp: 84,
     dmg: 20,
     speed: 96,
     r: 21,
@@ -712,7 +723,7 @@ export const ENEMY_TYPES = {
   mech_splitter: {
     label: "深科大404故障校友",
     sprite: "enemy_mech_splitter",
-    hp: 135,
+    hp: 78,
     dmg: 21,
     speed: 106,
     r: 20,
@@ -724,7 +735,7 @@ export const ENEMY_TYPES = {
   mech_warden: {
     label: "漫展避雷禁闭官",
     sprite: "enemy_mech_warden",
-    hp: 175,
+    hp: 98,
     dmg: 24,
     speed: 86,
     r: 23,
@@ -738,7 +749,7 @@ export const ENEMY_TYPES = {
   meme_naiwa: {
     label: "抽象奶蛙（奶娃）",
     sprite: "enemy_meme_naiwa",
-    hp: 120,
+    hp: 72,
     dmg: 18,
     speed: 112,
     r: 19,
@@ -751,7 +762,7 @@ export const ENEMY_TYPES = {
   meme_mjspider: {
     label: "MJ 胖子蜘蛛侠",
     sprite: "enemy_meme_mjspider",
-    hp: 145,
+    hp: 85,
     dmg: 20,
     speed: 96,
     r: 20,
@@ -768,7 +779,7 @@ export const ENEMY_TYPES = {
     shortTag: "灭霸",
     tagColor: "#c878ff",
     sprite: "enemy_meme_thanos",
-    hp: 580,
+    hp: 360,
     dmg: 28,
     speed: 94,
     r: 26,
@@ -786,7 +797,7 @@ export const ENEMY_TYPES = {
     shortTag: "Sakura",
     tagColor: "#ff8cc6",
     sprite: "enemy_group_duo",
-    hp: 760,
+    hp: 440,
     dmg: 28,
     speed: 120,
     r: 25,
@@ -805,7 +816,7 @@ export const ENEMY_TYPES = {
     shortTag: "波兰",
     tagColor: "#ff5c6c",
     sprite: "enemy_group_duo",
-    hp: 800,
+    hp: 480,
     dmg: 30,
     speed: 118,
     r: 25,

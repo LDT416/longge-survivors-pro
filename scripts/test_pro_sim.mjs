@@ -79,7 +79,7 @@ for (const pid of Object.keys(PASSIVES)) {
 for (let i = 0; i < 24; i++) {
   const a = (i / 24) * Math.PI * 2;
   const k = i % 4 === 0 ? "mech_reflector" : i % 4 === 1 ? "mech_vampire" : i % 4 === 2 ? "mech_splitter" : "mech_warden";
-  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 180, false);
+  engine.spawnEnemy(k, Math.cos(a) * 120, Math.sin(a) * 120, 350, false);
 }
 engine.player.invulnTimer = 999;
 
@@ -258,14 +258,41 @@ engine.damagePlayer(999);
 if (engine.player.dead || engine.player.hp < engine.player.maxHp * 0.9 || engine.revivesLeft !== 0) {
   throw new Error("Meta revive failed to save player at full HP!");
 }
-// 核查 8:00 (480s) 后期普通怪与机制怪血量在合理可击杀范围（不再是 15000+ 刮痧砖墙！）
+// 核查 8:00 (480s) 后期普通怪与红眼精英血量 + 真实 6 槽零局外天赋玩家 10 秒割草清场实测！
 engine.time = 480;
 const lateMech = engine.spawnEnemy("mech_warden", 300, 0, 1, false);
-if (lateMech.maxHp > 2600) {
-  throw new Error(`Late-game normal mechanic mob too tanky at 8:00! HP=${lateMech.maxHp}`);
+const lateElite = engine.spawnEnemy("mech_warden", 320, 0, 1, true);
+if (lateMech.maxHp > 400 || lateElite.maxHp > 700) {
+  throw new Error(`Late-game mob still too tanky at 8:00! normal=${lateMech.maxHp}, elite=${lateElite.maxHp}`);
 }
 refundAllMeta();
-console.log(`[PASS] Meta PowerUp Shop + Full Revive + Balanced 8:00 Mob HP (${lateMech.maxHp}) verified!`);
+// 模拟真实普通玩家：0 局外天赋、Lv.24、默认 6 武器槽（仅 2 件超武 + 4 件 Lv.5 武器），在 t=480s 被 24 只后期混编怪（含机制怪/重盾/抽象梗/精英）包围，10 秒内必须畅快击杀 >=16 只！
+engine.startNewRun("default");
+engine.time = 480;
+engine.player.level = 24;
+engine.player.invulnTimer = 999;
+engine.enemies = [];
+engine.weapons = {
+  blade: { lv: 5, evolved: true, overLv: 0, cd: 0.05 },
+  paper: { lv: 5, evolved: true, overLv: 0, cd: 0.05 },
+  phone: { lv: 5, evolved: false, overLv: 0, cd: 0.05 },
+  pie: { lv: 5, evolved: false, overLv: 0, cd: 0.05 },
+  check: { lv: 5, evolved: false, overLv: 0, cd: 0.05 },
+  megaphone: { lv: 5, evolved: false, overLv: 0, cd: 0.05 },
+};
+engine.passives = { skin: 2, mouth: 2, heart: 2, keyboard: 1 };
+const lateKinds = ["mech_warden", "mech_reflector", "mech_vampire", "mech_splitter", "guard", "meme_naiwa", "meme_mjspider", "cos_coser"];
+for (let i = 0; i < 24; i++) {
+  const a = (i / 24) * Math.PI * 2;
+  engine.spawnEnemy(lateKinds[i % lateKinds.length], engine.player.x + Math.cos(a) * 140, engine.player.y + Math.sin(a) * 140, 1, i % 5 === 0);
+}
+const killsBefore = engine.player.kills;
+tick(10.0);
+const lateKills = engine.player.kills - killsBefore;
+if (lateKills < 16) {
+  throw new Error(`Real 6-slot player failed to mow down 8:00 mobs smoothly! Only killed ${lateKills}/24 in 10s`);
+}
+console.log(`[PASS] Meta PowerUp Shop + Full Revive + 8:00 Balanced Mob HP (warden=${lateMech.maxHp}, elite=${lateElite.maxHp}) + 6-slot mow test (${lateKills} kills in 10s) verified!`);
 
 // 10. 验证全新 4 大街机道具（龙哥二手电瓶车、超载充电宝、时停遥控器、假红包诱饵）+ 更新公告数据！
 if (!APP_VERSION || !Array.isArray(CHANGELOG) || CHANGELOG[0].version !== APP_VERSION) {

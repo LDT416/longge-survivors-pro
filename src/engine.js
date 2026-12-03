@@ -293,8 +293,8 @@ export class SurvivorEngine {
       cdMult: Math.max(0.14, (sm.cdMult || 1) * (this._permCdMult || 1) * (1 - (mt.meta_cd || 0) * 0.04) * (1 - (ps.mouth || 0) * 0.1 - (ps.powerbank || 0) * 0.08 - (ps.voicechip || 0) * 0.11) * (spotOn ? 0.78 : 1) * (batteryOn ? 0.55 : 1) * (quantumOn ? 0.52 : 1) * evCdMult),
       bonusProj: ps.keyboard || 0,
       areaMult: (sm.areaMult || 1) * (1 + (ps.oven || 0) * 0.15),
-      dmgMult: Math.max(0.5, (sm.dmgMult || 1) * (1 + lvBonus * 0.025 + (mt.meta_dmg || 0) * 0.08 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0) + evDmg)),
-      antiToughMult: 1 + (mt.meta_crit || 0) * 0.07 + (ps.brochure || 0) * 0.14,
+      dmgMult: Math.max(0.5, (sm.dmgMult || 1) * (1 + lvBonus * 0.045 + (mt.meta_dmg || 0) * 0.08 + (ps.heart || 0) * 0.18 + (ps.badge || 0) * 0.1 + (ps.hypocrisy || 0) * 0.14 + (ps.brochure || 0) * 0.2 + (this._extraDmgBoost || 0) + evDmg)),
+      antiToughMult: 1 + Math.floor(lvBonus / 5) * 0.03 + (mt.meta_crit || 0) * 0.07 + (ps.brochure || 0) * 0.14,
       moveSpeed: Math.max(85, 200 * (sm.spdMult || 1) * (this._permSpdMult || 1) * (1 + (mt.meta_spd || 0) * 0.04 + (ps.shoes || 0) * 0.1 + (ps.itabag || 0) * 0.06 + (ps.voicechip || 0) * 0.05) * (ridingEbike ? (thunderBike ? 1.85 : 1.65) : (this.playerSlowFactor || 1) * bleedSlow) * evSpdMult),
       magnetR: 98 * (1 + (mt.meta_spd || 0) * 0.12 + (ps.shoes || 0) * 0.28) * (ridingEbike ? 1.35 : 1),
       ccMult: 1 + (ps.badge || 0) * 0.25,
@@ -342,9 +342,9 @@ export class SurvivorEngine {
             iconKey: w.evoIconKey,
             name: `${w.evoName} +${(owned.overLv || 0) + 1}`,
             tag: `★ 超武高伤突破`,
-            desc: `该超武单发伤害永久 +30%（拒绝堆特效卡顿，专注极高爆发击破机制怪与淮晚！）`,
+            desc: `该超武单发伤害永久 +40%（拒绝堆特效卡顿，专注极高爆发击破机制怪与淮晚！）`,
             pairHint: `当前突破：+${owned.overLv || 0} → +${(owned.overLv || 0) + 1}`,
-            weight: 3.4,
+            weight: 5.5,
           });
         } else if (owned.lv < MAX_WEAPON_LV) {
           pool.push({
@@ -359,7 +359,7 @@ export class SurvivorEngine {
                 ? `★ 已达进化等级！搭【${PASSIVES[w.pairPassive].name}】开宝箱进化！`
                 : `超武搭档：${PASSIVES[w.pairPassive].name}`
               : "",
-            weight: hasPair ? 4.3 : 3.2,
+            weight: hasPair ? 7.5 : 5.6,
           });
         }
       } else if (weaponCount < this.maxWeapons) {
@@ -371,7 +371,7 @@ export class SurvivorEngine {
           tag: "NEW 主动武器",
           desc: w.desc[0],
           pairHint: `Lv.5进化：${w.evoName}`,
-          weight: hasPair ? 3.6 : 2.2,
+          weight: hasPair ? 4.2 : 1.5,
         });
       }
     }
@@ -388,7 +388,7 @@ export class SurvivorEngine {
           tag: lv > 0 ? `Lv.${lv} → Lv.${lv + 1}` : "NEW 被动神器",
           desc: ps.desc,
           pairHint: hasPair ? `★ 已持对应武器！武器 Lv.5+ 可开宝箱进化超武！` : "",
-          weight: hasPair ? 3.9 : 1.6,
+          weight: hasPair ? 6.2 : lv > 0 ? 2.8 : 1.2,
         });
       }
     }
@@ -1077,7 +1077,7 @@ export class SurvivorEngine {
     if (p.xp >= p.xpNeed) {
       p.xp -= p.xpNeed;
       p.level++;
-      p.xpNeed = Math.round(32 + p.level * 24 + Math.pow(p.level, 1.42) * 6.5);
+      p.xpNeed = Math.round(28 + p.level * 20 + Math.pow(p.level, 1.32) * 4.8);
       this.paused = true;
       this.clearInput();
       sound.playLevelUp();
@@ -1389,15 +1389,15 @@ export class SurvivorEngine {
     const x = forcedX ?? this.player.x + Math.cos(ang) * dist;
     const y = forcedY ?? this.player.y + Math.sin(ang) * dist;
 
-    // 阶梯式可控血量曲线：前 8 分钟畅快割草，深无尽(12~20分钟+)才逐步形成绝望血墙！
-    const lateSurge = this.time > 200 ? Math.pow((this.time - 200) / 180, 1.45) * 0.85 : 0;
-    const szustMult = this.szustBranch ? 1.28 : 1;
-    const endlessHpMult = this.endlessMode ? Math.pow(1.48, this.endlessCycle) * (1 + Math.max(0, this.time - BASE_STAGE_DURATION) / 360) : 1;
-    const endlessDmgMult = this.endlessMode ? Math.pow(1.24, this.endlessCycle) : 1;
+    // 平滑可控割草血量曲线：主线 8 分钟内线性成长、拒绝刮痧砖墙，无尽深渊多轮后才逐步叠血！
+    const baseTimeMult = 1 + this.time / 210;
+    const szustMult = this.szustBranch ? 1.12 : 1;
+    const endlessHpMult = this.endlessMode ? Math.pow(1.32, this.endlessCycle) * (1 + Math.max(0, this.time - BASE_STAGE_DURATION) / 480) : 1;
+    const endlessDmgMult = this.endlessMode ? Math.pow(1.22, this.endlessCycle) : 1;
     const namedElite = !!spec.namedElite;
     const eliteFlag = !isClone && (isElite || namedElite);
-    const eliteHpMult = namedElite ? 1.85 : eliteFlag ? 2.5 : 1;
-    const timeMult = (1 + this.time / 120 + lateSurge) * endlessHpMult * szustMult * (this._enemyHpCurseMult || 1) * hpScale * eliteHpMult;
+    const eliteHpMult = namedElite ? 1.5 : eliteFlag ? 1.75 : 1;
+    const timeMult = baseTimeMult * endlessHpMult * szustMult * (this._enemyHpCurseMult || 1) * hpScale * eliteHpMult;
 
     const hasteBonus = (this.endlessModifiers.includes("haste") ? 1.25 : 1) * (this.spotlightBuffTimer > 0 ? 1.15 : 1);
     const speedScale = (1 + Math.min(0.82, this.time / 480 + this.endlessCycle * 0.16)) * hasteBonus;
@@ -1953,9 +1953,9 @@ export class SurvivorEngine {
       finalDmg = Math.round(finalDmg * (st.antiToughMult || 1));
     }
 
-    // 机制怪：录屏反伤取证员开启反伤盾时减伤 30% 并反弹棱镜弹幕！
+    // 机制怪：录屏反伤取证员开启反伤盾时减伤 18% 并反弹棱镜弹幕！
     if (e.mechanic === "reflector" && e.reflectActive && !ignoreReflect) {
-      finalDmg = Math.max(1, Math.round(finalDmg * 0.7));
+      finalDmg = Math.max(1, Math.round(finalDmg * 0.82));
       if ((e.reflectShootCd || 0) <= 0) {
         e.reflectShootCd = 0.65;
         const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
@@ -1968,12 +1968,12 @@ export class SurvivorEngine {
       }
     }
 
-    // 机制怪：禁闭官结界内的怪物获得 15% 铁证减伤
+    // 机制怪：禁闭官结界内的怪物获得 10% 铁证减伤
     if (this.wardenZones.length > 0 && !e.isBoss) {
       for (let i = 0; i < this.wardenZones.length; i++) {
         const wz = this.wardenZones[i];
         if (distSq(e.x, e.y, wz.x, wz.y) <= wz.r * wz.r) {
-          finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
+          finalDmg = Math.max(1, Math.round(finalDmg * 0.9));
           break;
         }
       }
@@ -1981,7 +1981,7 @@ export class SurvivorEngine {
 
     if (e.shieldFront && !forceCrit) {
       const fromDir = Math.sign(this.player.x - e.x) || 1;
-      if (fromDir === e.facing) finalDmg = Math.max(1, Math.round(finalDmg * 0.52));
+      if (fromDir === e.facing) finalDmg = Math.max(1, Math.round(finalDmg * 0.72));
     }
 
     e.hp -= finalDmg;
@@ -2257,11 +2257,11 @@ export class SurvivorEngine {
         slowMult = Math.min(slowMult, 0.86);
         e.vampireHealCd -= dt;
         if (e.vampireHealCd <= 0) {
-          e.vampireHealCd = 2.0;
-          this.forEachEnemyInRadius(e.x, e.y, 120, (ally) => {
-            if (!ally.isBoss && (ally._lastHealedAt || 0) + 1.5 < this.time) {
+          e.vampireHealCd = 2.6;
+          this.forEachEnemyInRadius(e.x, e.y, 110, (ally) => {
+            if (!ally.isBoss && (ally._lastHealedAt || 0) + 2.0 < this.time) {
               ally._lastHealedAt = this.time;
-              ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.025));
+              ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.015));
             }
           });
         }
